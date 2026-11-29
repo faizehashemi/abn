@@ -3,7 +3,9 @@ import type { AppEnv, PointRow } from '../types'
 import { page, barePage, PageHead, Avatar, Empty } from '../views/layout'
 import { AttendanceCalendar, AttendanceSummary, AwayList, PointsTable, ProfileForm, ScoreCards, SectionSelect, attendanceSentence } from '../views/components'
 import { approvedLeaveBetween, attendanceCounts, getSetting, listSections, parseSectionFilter, pendingCounts, scoreboard, teacherTotals } from '../lib/queries'
-import { canViewTeacher, getUserById, attendanceScope } from '../lib/auth'
+import { canViewTeacher, getUserById, attendanceScope, isTeacher } from '../lib/auth'
+import { can, headSectionIds, isManager, scopeOf } from '../lib/permissions'
+import { TodayClasses, todayClasses } from './timetable'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
 import { addDays, back, currentMonth, fmtDate, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
@@ -107,11 +109,11 @@ app.get('/dashboard', async (c) => {
        LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.user_id = ?
       ORDER BY a.created_at DESC LIMIT 5`,
   ).bind(user.id).all<any>()
-  const unreadImportant = notices.filter((n) => n.important && !n.read_at && user.role !== 'coordinator')
+  const unreadImportant = notices.filter((n) => n.important && !n.read_at && isTeacher(user))
 
   const noticeBoard = (
     <section class="card">
-      <div class="card-head"><h2>Notice Board</h2><a href={user.role === 'coordinator' ? '/admin/announcements' : '/announcements'}>View all</a></div>
+      <div class="card-head"><h2>Notice Board</h2><a href={can(user, 'announcements.post') ? '/admin/announcements' : '/announcements'}>View all</a></div>
       {notices.length === 0 ? <Empty>No announcements yet.</Empty> : (
         <ul class="notices">
           {notices.map((n) => (
@@ -155,30 +157,57 @@ app.get('/dashboard', async (c) => {
     </dialog>
   ) : null
 
-  if (user.role === 'coordinator') {
-    const pending = await pendingCounts(c.env)
+  const teacher = isTeacher(user)
+  let managePanel = null
+  if (isManager(user)) {
+    const pending = await pendingCounts(c.env, user)
+    const att = scopeOf(user, 'attendance.view') ?? scopeOf(user, 'attendance.mark')
+    const ids = att === 'all' || att == null ? null : att
+    const f = ids ? ` AND teacher_id IN (SELECT user_id FROM user_sections WHERE section_id IN (${ids.map(() => '?').join(',')}))` : ''
     const stats = await c.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM users WHERE status = 'active' AND role != 'coordinator') AS teachers,
-              (SELECT COUNT(*) FROM sections) AS sections,
-              (SELECT COUNT(*) FROM attendance WHERE date = ? AND status = 'present') AS present,
-              (SELECT COUNT(*) FROM attendance WHERE date = ? AND status = 'absent') AS absent,
-              (SELECT COUNT(*) FROM attendance WHERE date = ? AND status = 'casual_leave') AS cl,
-              (SELECT COUNT(*) FROM attendance WHERE date = ? AND status = 'eval_absent') AS ea`,
-    ).bind(today, today, today, today).first<any>()
+              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'present'${f}) AS present,
+              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'absent'${f}) AS absent,
+              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'casual_leave'${f}) AS cl,
+              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'eval_absent'${f}) AS ea`,
+    ).bind(today, ...[0, 1, 2, 3].flatMap(() => ids ?? [])).first<any>()
+    const tiles = [
+      can(user, 'joining.approve') ? <a class="stat stat-link" href="/admin/approvals"><span class="stat-label">Joining requests</span><span class="stat-value">{pending.users}</span></a> : null,
+      can(user, 'points.approve') ? <a class="stat stat-link" href="/admin/approvals#points"><span class="stat-label">Merit/Demerit to approve</span><span class="stat-value">{pending.points}</span></a> : null,
+      can(user, 'leave.approve') ? <a class="stat stat-link" href="/admin/approvals#leave"><span class="stat-label">Leave to approve</span><span class="stat-value">{pending.leave}</span></a> : null,
+      can(user, 'teachers.view') ? <a class="stat stat-link" href="/admin/teachers"><span class="stat-label">Active teachers</span><span class="stat-value">{stats.teachers}</span></a> : null,
+      att != null ? <a class="stat stat-link" href="/attendance/checkins"><span class="stat-label">Today P / A / CL / EA{ids ? ' · your sections' : ''}</span><span class="stat-value">{stats.present} / {stats.absent} / {stats.cl} / {stats.ea}</span></a> : null,
+    ].filter(Boolean)
+    if (tiles.length) managePanel = <div class="stats">{tiles}</div>
+  }
+
+  let headPanel = null
+  const headed = headSectionIds(user)
+  if (headed.length) {
+    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE requested_by = ? AND status = 'pending'`).bind(user.id).first<{ n: number }>()
+    const team = await scoreboard(c.env, headed)
+    headPanel = (
+      <section class="card">
+        <div class="card-head"><h2>My Team · {(user.head_sections ?? []).map((h) => h.name).join(', ')}</h2><a href="/team">Open team</a></div>
+        <p class="muted">{team.length} teacher{team.length === 1 ? '' : 's'} · {row?.n ?? 0} of your merit/demerit requests awaiting approval</p>
+        <MiniBoard rows={team.slice(0, 5)} />
+        {attendanceScope(user) != null ? <a class="btn btn-sm" href="/attendance/mark">Mark today's attendance</a> : null}
+      </section>
+    )
+  }
+
+  const classes = teacher ? await todayClasses(c.env, user.id, today) : []
+
+  if (!teacher) {
     const board = (await scoreboard(c.env)).slice(0, 5)
     return page(c, 'Dashboard',
       <>
-        <PageHead title={`Salaam, ${user.full_name}`} sub={`Principal · ${fmtDate(today)}`} />
-        <div class="stats">
-          <a class="stat stat-link" href="/admin/approvals"><span class="stat-label">Joining requests</span><span class="stat-value">{pending.users}</span></a>
-          <a class="stat stat-link" href="/admin/approvals#points"><span class="stat-label">Merit/Demerit to approve</span><span class="stat-value">{pending.points}</span></a>
-          <a class="stat stat-link" href="/admin/approvals#leave"><span class="stat-label">Leave to approve</span><span class="stat-value">{pending.leave}</span></a>
-          <a class="stat stat-link" href="/admin/teachers"><span class="stat-label">Active teachers</span><span class="stat-value">{stats.teachers}</span></a>
-          <a class="stat stat-link" href="/attendance/mark"><span class="stat-label">Today P / A / CL / EA</span><span class="stat-value">{stats.present} / {stats.absent} / {stats.cl} / {stats.ea}</span></a>
-        </div>
+        <PageHead title={`Salaam, ${user.full_name}`} sub={fmtDate(today)} />
+        {managePanel}
         <div class="grid-2">
           <div class="stack">
             {awayBoard}
+            {headPanel}
             <section class="card">
               <div class="card-head"><h2>Top of the Leaderboard</h2><a href="/leaderboard">Full leaderboard</a></div>
               <MiniBoard rows={board} />
@@ -190,25 +219,13 @@ app.get('/dashboard', async (c) => {
     )
   }
 
-  const [totals, board, monthCounts] = await Promise.all([
+  const [totals, board, monthCounts, checkin] = await Promise.all([
     teacherTotals(c.env, user.id),
     scoreboard(c.env),
     attendanceCounts(c.env, user.id, monthBounds(month).start, monthBounds(month).end),
+    c.env.DB.prepare('SELECT created_at FROM checkins WHERE user_id = ? AND date = ?').bind(user.id, today).first<{ created_at: string }>(),
   ])
   const me = board.find((r) => r.id === user.id)
-  let headPanel = null
-  if (user.role === 'head') {
-    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE requested_by = ? AND status = 'pending'`).bind(user.id).first<{ n: number }>()
-    const team = user.section_ids.length ? await scoreboard(c.env, user.section_ids) : []
-    headPanel = (
-      <section class="card">
-        <div class="card-head"><h2>My Team · {user.section_name ?? 'No section'}</h2><a href="/team">Manage team</a></div>
-        <p class="muted">{team.length} teacher{team.length === 1 ? '' : 's'} · {row?.n ?? 0} of your merit/demerit requests awaiting coordinator approval</p>
-        <MiniBoard rows={team.slice(0, 5)} />
-        {attendanceScope(user) != null ? <a class="btn btn-sm" href="/attendance/mark">Mark today's attendance</a> : null}
-      </section>
-    )
-  }
 
   return page(c, 'Dashboard',
     <>
@@ -216,10 +233,18 @@ app.get('/dashboard', async (c) => {
       {user.using_default_password ? (
         <div class="flash flash-info">You are still using your default password. <a href="/settings">Change it in Settings</a>.</div>
       ) : null}
+      {!checkin ? (
+        <div class="flash flash-info">You have not checked in today. <a href="/checkin">Self check-in</a> (at school, with a selfie).</div>
+      ) : null}
       <PageHead title={`Salaam, ${user.full_name}`} sub={`${user.section_name ?? ''} · ${fmtDate(today)}`} />
+      {managePanel}
       <ScoreCards {...totals} rank={me?.rank ?? null} of={board.length} />
       <div class="grid-2">
         <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2>My classes today</h2><a href="/timetable">Timetable</a></div>
+            <TodayClasses rows={classes} />
+          </section>
           {awayBoard}
           {headPanel}
           <section class="card">
@@ -312,7 +337,7 @@ app.get('/leaderboard', async (c) => {
 
 app.get('/my/points', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/leaderboard', 303)
+  if (!isTeacher(user)) return c.redirect('/leaderboard', 303)
   const totals = await teacherTotals(c.env, user.id)
   const { results } = await c.env.DB.prepare(
     `SELECT p.*, u.full_name AS requester_name FROM points p JOIN users u ON u.id = p.requested_by
@@ -331,7 +356,7 @@ app.get('/my/points', async (c) => {
 
 app.get('/my/attendance', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/attendance/report', 303)
+  if (!isTeacher(user)) return c.redirect('/attendance/report', 303)
   const tz = c.env.TIMEZONE
   const month = isMonth(c.req.query('month')) ? c.req.query('month')! : currentMonth(tz)
   const { start, end } = monthBounds(month)
@@ -355,7 +380,7 @@ app.get('/my/attendance', async (c) => {
 
 app.get('/announcements', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/admin/announcements', 303)
+  if (can(user, 'announcements.post')) return c.redirect('/admin/announcements', 303)
   const { results } = await c.env.DB.prepare(
     `SELECT a.*, u.full_name AS author, r.read_at FROM announcements a
        JOIN users u ON u.id = a.created_by
@@ -404,7 +429,7 @@ app.post('/announcements/read', async (c) => {
 
 app.get('/profile', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/settings', 303)
+  if (!isTeacher(user)) return c.redirect('/settings', 303)
   return page(c, 'My Profile',
     <>
       <PageHead title="My Profile" sub="Name, section and date of joining can only be changed by the Principal." />
@@ -415,7 +440,7 @@ app.get('/profile', async (c) => {
 
 app.post('/profile', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/settings', 303)
+  if (!isTeacher(user)) return c.redirect('/settings', 303)
   const body = await c.req.parseBody({ all: true })
   const errors = await saveProfile(c.env, user, body, 'self')
   if (errors.length) {
@@ -428,9 +453,6 @@ app.post('/profile', async (c) => {
 
 app.get('/settings', async (c) => {
   const user = c.get('user')
-  const principals = user.role === 'coordinator'
-    ? (await c.env.DB.prepare(`SELECT id, its, full_name FROM users WHERE role = 'coordinator' AND status = 'active' ORDER BY id`).all<{ id: number; its: string; full_name: string }>()).results
-    : []
   return page(c, 'Settings',
     <>
       <PageHead title="Settings" />
@@ -444,23 +466,11 @@ app.get('/settings', async (c) => {
           <button class="btn btn-primary" type="submit">Update password</button>
         </form>
       </section>
-      {user.role === 'coordinator' ? (
+      {can(user, 'roles.manage') ? (
         <section class="card narrow">
-          <h2>Principals</h2>
-          <p class="muted small">Principals have full access: approvals, all teachers, attendance, leave, announcements and settings.
-            To hand over or share these rights, open a teacher's page and set their role to <b>Principal (full access)</b>.</p>
-          <ul class="away-list">
-            {principals.map((p) => (
-              <li>
-                <div class="grow"><b>{p.full_name}</b> <span class="muted small">· ITS {p.its}{p.id === user.id ? ' · you' : ''}</span></div>
-                {principals.length > 1 ? (
-                  <form method="post" action={`/admin/principals/${p.id}/remove`} data-confirm={`Remove Principal access from ${p.full_name}? They become a regular teacher.`}>
-                    <button class="btn btn-sm btn-demerit">Remove access</button>
-                  </form>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <h2>Roles &amp; permissions</h2>
+          <p class="muted small">Who can approve leave, approve merit/demerit, mark attendance and so on is set on the <a href="/admin/roles">Roles</a> page.
+            Section heads (Mas'ool) are set on the <a href="/admin/sections">Sections</a> page. Check-in location and face settings are in <a href="/admin/settings">School settings</a>.</p>
         </section>
       ) : null}
     </>,

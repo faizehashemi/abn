@@ -1,47 +1,47 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
-import type { AppEnv, Env, Role, User } from '../types'
+import type { AppEnv, Env, User } from '../types'
 import { randomToken, sha256Hex } from './crypto'
-import { SECTION_IDS_SQL, SECTION_NAMES_SQL, headTitleSql } from './queries'
+import { SECTION_IDS_SQL, SECTION_NAMES_SQL } from './queries'
 import { parseIds } from './util'
+import { can, covers, loadAccess, scopeOf, type PermissionKey } from './permissions'
 
 const COOKIE = 'abn_session'
 const SESSION_DAYS = 30
 
-export const USER_SELECT = `SELECT u.*, ${SECTION_NAMES_SQL} AS section_name, ${SECTION_IDS_SQL} AS section_ids_csv, ${headTitleSql('u')} AS head_title FROM users u`
+export const USER_SELECT = `SELECT u.*, ${SECTION_NAMES_SQL} AS section_name, ${SECTION_IDS_SQL} AS section_ids_csv,
+  (SELECT GROUP_CONCAT(sh.section_id) FROM section_heads sh WHERE sh.user_id = u.id) AS head_ids_csv FROM users u`
 
-/** "Principal", "Teacher", or the head's title (e.g. "Mas'ool Awwal", "Deputy Section Head"). */
-export function roleLabel(u: { role: string; head_level?: string | null; head_title?: string | null }): string {
-  if (u.role === 'coordinator') return 'Principal'
-  if (u.role !== 'head') return 'Teacher'
-  return u.head_title || (u.head_level === 'saani' ? 'Deputy Section Head' : 'Section Head')
+/** Header label: "Principal", the head title with sections ("Mas'ool Awwal · Marhala 1, Marhala 2"), a role name, or "Teacher". */
+export function roleLabel(u: Pick<User, 'is_principal' | 'head_sections' | 'role_names' | 'role'>): string {
+  if (u.is_principal) return 'Principal'
+  const heads = u.head_sections ?? []
+  if (heads.length) {
+    const titles = [...new Set(heads.map((h) => h.title))]
+    return titles.map((t) => `${t} · ${heads.filter((h) => h.title === t).map((h) => h.name).join(', ')}`).join(' · ')
+  }
+  if (u.role_names?.length) return u.role_names.join(', ')
+  return u.role === 'coordinator' ? 'Administration' : 'Teacher'
 }
 
-/** Role picker value -> stored role + head level. "head" = first in charge, "head2" = second in charge. */
-export function parseRoleChoice(v: unknown, allowPrincipal = false): { role: Role; head_level: 'awwal' | 'saani' | null } {
-  if (v === 'coordinator' && allowPrincipal) return { role: 'coordinator', head_level: null }
-  if (v === 'head') return { role: 'head', head_level: 'awwal' }
-  if (v === 'head2') return { role: 'head', head_level: 'saani' }
-  return { role: 'teacher', head_level: null }
-}
-
-/** Current picker value for a user. */
-export function roleChoice(u: { role: string; head_level?: string | null }): string {
-  return u.role === 'head' ? (u.head_level === 'saani' ? 'head2' : 'head') : u.role
-}
-
-type UserRow = Omit<User, 'section_ids'> & { section_ids_csv: string | null }
+type UserRow = Omit<User, 'section_ids' | 'head_section_ids'> & { section_ids_csv: string | null; head_ids_csv: string | null }
 
 export function hydrateUser(row: UserRow): User
 export function hydrateUser(row: UserRow | null): User | null
 export function hydrateUser(row: UserRow | null): User | null {
   if (!row) return null
-  const { section_ids_csv, ...rest } = row
-  return { ...rest, section_ids: parseIds(section_ids_csv) }
+  const { section_ids_csv, head_ids_csv, ...rest } = row
+  return { ...rest, section_ids: parseIds(section_ids_csv), head_section_ids: parseIds(head_ids_csv) }
 }
 
 export async function getUserById(env: Env, id: number): Promise<User | null> {
   return hydrateUser(await env.DB.prepare(`${USER_SELECT} WHERE u.id = ?`).bind(id).first<UserRow>())
+}
+
+/** A user with roles, permissions and headships loaded (needed for access checks on someone else). */
+export async function getUserWithAccess(env: Env, id: number): Promise<User | null> {
+  const u = await getUserById(env, id)
+  return u ? { ...u, ...(await loadAccess(env, u.id)) } : null
 }
 
 export async function createSession(c: Context<AppEnv>, userId: number) {
@@ -74,7 +74,8 @@ async function sessionUser(c: Context<AppEnv>): Promise<User | null> {
     .bind(await sha256Hex(token), Math.floor(Date.now() / 1000))
     .first<UserRow>()
   if (!row || row.status !== 'active') return null
-  return hydrateUser(row)
+  const user = hydrateUser(row)
+  return { ...user, ...(await loadAccess(c.env, user.id)) }
 }
 
 /** Rejects cross-site form posts (defence in depth on top of SameSite=Lax cookies). */
@@ -94,7 +95,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!user) return c.redirect('/login', 303)
   c.set('user', user)
 
-  if (user.role !== 'coordinator') {
+  if (!user.is_principal && user.role !== 'coordinator') {
     const path = c.req.path
     const exempt = path === '/logout' || path.startsWith('/photo/')
     if (!exempt) {
@@ -105,9 +106,11 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
 }
 
-export function requireRole(...roles: Role[]): MiddlewareHandler<AppEnv> {
+/** 403 unless the user holds the permission (anywhere). */
+export function requirePerm(...perms: PermissionKey[]): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    if (!roles.includes(c.get('user').role)) return c.text('Forbidden', 403)
+    const user = c.get('user')
+    if (!perms.some((p) => can(user, p))) return c.text('Forbidden: you do not have permission for this page.', 403)
     await next()
   }
 }
@@ -118,33 +121,30 @@ export async function currentUser(c: Context<AppEnv>): Promise<User | null> {
 
 // ---------- access rules ----------
 
-export const isCoordinator = (u: User) => u.role === 'coordinator'
-export const isHead = (u: User) => u.role === 'head'
-
-/** Do two users share at least one section? */
-export function sharesSection(a: Pick<User, 'section_ids'>, b: Pick<User, 'section_ids'>): boolean {
-  return a.section_ids.some((id) => b.section_ids.includes(id))
-}
+/** Teachers are listed on rosters/leaderboard; Principal-only/admin accounts ('coordinator') are not. */
+export const isTeacher = (u: Pick<User, 'role'>) => u.role !== 'coordinator'
 
 /** Can `viewer` see the full record (profile, points history, attendance) of `target`? */
 export function canViewTeacher(viewer: User, target: Pick<User, 'id' | 'section_ids'>): boolean {
-  if (viewer.role === 'coordinator') return true
-  if (viewer.id === target.id) return true
-  return viewer.role === 'head' && sharesSection(viewer, target)
+  return viewer.id === target.id || covers(viewer, 'teachers.view', target)
 }
 
-/** Can `viewer` give merit/demerit to `target`? (Heads: teachers in any of their sections, never themselves.) */
+/** Can `viewer` give merit/demerit to `target`? Never to themselves or to non-teaching accounts. */
 export function canGivePoints(viewer: User, target: Pick<User, 'id' | 'section_ids' | 'role'>): boolean {
-  if (target.role === 'coordinator' || viewer.id === target.id) return false
-  if (viewer.role === 'coordinator') return true
-  return viewer.role === 'head' && sharesSection(viewer, target)
+  if (!isTeacher(target) || viewer.id === target.id) return false
+  return covers(viewer, 'points.submit', target)
 }
 
-/** Whose attendance a user may mark: 'all', a list of section ids, or null (none). */
+/** Whose attendance a user may mark: 'all', a list of section ids, or null. */
 export function attendanceScope(u: User): 'all' | number[] | null {
-  if (u.role === 'coordinator') return 'all'
-  if (u.role !== 'head') return null
-  if (u.attendance_scope === 'all') return 'all'
-  if (u.attendance_scope === 'section' && u.section_ids.length) return u.section_ids
-  return null
+  return scopeOf(u, 'attendance.mark')
+}
+
+/** Whose attendance a user may view (marking implies viewing). */
+export function attendanceViewScope(u: User): 'all' | number[] | null {
+  const view = scopeOf(u, 'attendance.view')
+  const mark = scopeOf(u, 'attendance.mark')
+  if (view === 'all' || mark === 'all') return 'all'
+  const ids = [...new Set([...(view ?? []), ...(mark ?? [])])]
+  return ids.length ? ids : null
 }

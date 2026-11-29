@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Creates (or updates) the Main Coordinator account.
+// Creates (or updates) a Principal account (administration login holding the Principal role).
 //
 //   node scripts/create-admin.mjs --local  --its 12345678 --name "Your Full Name" [--password secret]
 //   node scripts/create-admin.mjs --remote --its 12345678 --name "Your Full Name"
@@ -38,7 +38,9 @@ const q = (s) => `'${String(s).replace(/'/g, "''")}'`
 const sql = `INSERT INTO users (its, full_name, password_hash, using_default_password, role, status, consent_at, profile_complete, approved_at)
 VALUES (${q(its)}, ${q(name)}, ${q(hash)}, ${usingDefault}, 'coordinator', 'active', datetime('now'), 1, datetime('now'))
 ON CONFLICT(its) DO UPDATE SET full_name = excluded.full_name, password_hash = excluded.password_hash,
-  using_default_password = excluded.using_default_password, role = 'coordinator', status = 'active';`
+  using_default_password = excluded.using_default_password, role = 'coordinator', status = 'active';
+INSERT OR IGNORE INTO user_roles (user_id, role_id)
+  SELECT u.id, r.id FROM users u, roles r WHERE u.its = ${q(its)} AND r.system = 'principal';`
 
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'abn-teacher-portal-db', target, '--command', sql], { stdio: 'inherit' })
 console.log(`\n✔ Main Coordinator ready (${target.slice(2)}).  Login ID: ${its}   Password: ${opt('password') ? '(the one you chose)' : password}`)

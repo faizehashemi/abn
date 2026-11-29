@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv, AttendanceStatus, User } from '../types'
 import { page, PageHead, Avatar, Empty } from '../views/layout'
-import { attendanceScope } from '../lib/auth'
+import { attendanceScope, attendanceViewScope } from '../lib/auth'
 import { SECTION_NAMES_SQL, inSections, listSections, parseSectionFilter } from '../lib/queries'
 import { SectionSelect } from '../views/components'
 import {
@@ -18,9 +18,8 @@ const FUTURE_OK: AttendanceStatus[] = ['casual_leave', 'eval_absent']
 
 /** Teachers whose attendance `user` may mark / view, optionally narrowed to one section. */
 async function roster(c: any, user: User, filterIds: number[] | null, forView = false): Promise<Roster[] | null> {
-  let scope = attendanceScope(user)
-  // Every section head may *view* their own sections' attendance, even without marking rights.
-  if (scope == null && forView && user.role === 'head' && user.section_ids.length) scope = user.section_ids
+  // Viewing needs attendance.view or attendance.mark; marking needs attendance.mark.
+  const scope = forView ? attendanceViewScope(user) : attendanceScope(user)
   if (scope == null) return null
   const where = [`u.status = 'active'`, `u.role != 'coordinator'`]
   const args: unknown[] = []
@@ -37,7 +36,7 @@ async function roster(c: any, user: User, filterIds: number[] | null, forView = 
 
 /** Sections the user can pick in the filter: all for 'all' scope, otherwise their own (when more than one). */
 async function filterSections(c: any, user: User, forView = false) {
-  const scope = attendanceScope(user) ?? (forView && user.role === 'head' ? user.section_ids : null)
+  const scope = forView ? attendanceViewScope(user) : attendanceScope(user)
   const all = await listSections(c.env)
   if (scope === 'all') return all
   if (!scope || scope.length < 2) return []
@@ -77,7 +76,7 @@ app.get('/mark', async (c) => {
 
   return page(c, 'Attendance',
     <>
-      <PageHead title="Attendance" sub={attendanceScope(user) === 'all' ? 'All teachers' : `Section(s): ${user.section_name}`} />
+      <PageHead title="Attendance" sub={attendanceScope(user) === 'all' ? 'All teachers' : `Section(s): ${(user.head_sections ?? []).map((h) => h.name).join(', ')}`} />
       <Tabs active="mark" />
       <div class="card">
         <form method="get" class="filters">
@@ -257,7 +256,7 @@ app.get('/report', async (c) => {
   return page(c, 'Attendance report',
     <>
       <PageHead title="Attendance" sub={fmtMonth(month)} actions={<a class="btn btn-sm" href={`/attendance/export?month=${month}${sectionFilter ? `&section=${sectionFilter}` : ''}`}>Export CSV</a>} />
-      {attendanceScope(user) != null ? <Tabs active="report" /> : null}
+      {attendanceScope(user) != null ? <Tabs active="report" /> : <div class="tabs"><a href="/attendance/report" class="active">Monthly Report</a><a href="/attendance/checkins">Check-ins</a></div>}
       <p class="legend">{ATTENDANCE.map((a) => <span><i class={`dot dot-${a.status}`}></i>{a.code} · {a.label}</span>)}</p>
       <form method="get" class="filters card">
         <a class="btn btn-sm" href={q(shiftMonth(month, -1))}>‹</a>

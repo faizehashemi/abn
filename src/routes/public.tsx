@@ -4,7 +4,10 @@ import { barePage } from '../views/layout'
 import { createSession, currentUser, destroySession } from '../lib/auth'
 import { defaultPassword, hashPassword, verifyPassword } from '../lib/crypto'
 import { ITS_RE, str, flash } from '../lib/util'
-import { listSections, setUserSections } from '../lib/queries'
+import { listSections, setUserSections, getGeofence } from '../lib/queries'
+import { clearFailures, descriptorsFrom, getFaceSettings, identify, noteFailure, tooManyTries } from '../lib/face'
+import { checkLocation, recordCheckin, MAX_PHOTO } from './checkin'
+import { todayISO } from '../lib/util'
 import { idList, one } from '../lib/profile'
 import { SectionChecks } from '../views/components'
 
@@ -37,7 +40,7 @@ app.get('/', async (c) => {
 app.get('/app', (c) => barePage(c, 'Get the app',
   <AuthCard>
     <h2 class="auth-title">ABN Portal for Android</h2>
-    <p class="center muted">The same portal, opening full-screen like an app — for self check-in with a selfie after you punch on the machine.</p>
+    <p class="center muted">The same portal, opening full-screen like an app — for face check-in at school and signing in with your face.</p>
     <a class="btn btn-primary btn-block" href="/app/abn-portal.apk" download>Download for Android</a>
     <ol class="steps-list" style="margin-top:16px">
       <li>Tap <b>Download for Android</b> and open the downloaded file.</li>
@@ -50,7 +53,7 @@ app.get('/app', (c) => barePage(c, 'Get the app',
 
 // ---------- login ----------
 
-function LoginForm(props: { its?: string; error?: string; info?: string }) {
+function LoginForm(props: { its?: string; error?: string; info?: string; faceLogin?: boolean }) {
   return (
     <AuthCard>
       {props.error ? <div class="flash flash-err">{props.error}</div> : null}
@@ -67,6 +70,9 @@ function LoginForm(props: { its?: string; error?: string; info?: string }) {
         <p class="hint">First login? Your password is your <b>first name</b> in lowercase — for <i>M Huzaifa Master</i> it is <code>huzaifa</code>.</p>
         <button class="btn btn-primary btn-block" type="submit">Log in</button>
       </form>
+      {props.faceLogin ? (
+        <a href="/login/face" class="btn btn-block btn-face">🙂 Sign in with your face</a>
+      ) : null}
       <div class="auth-alt">
         New teacher? <a href="/join" class="btn btn-gold">Join as Teacher</a>
       </div>
@@ -76,7 +82,72 @@ function LoginForm(props: { its?: string; error?: string; info?: string }) {
 
 app.get('/login', async (c) => {
   if (await currentUser(c)) return c.redirect('/dashboard', 303)
-  return barePage(c, 'Log in', <LoginForm />)
+  return barePage(c, 'Log in', <LoginForm faceLogin={(await getFaceSettings(c.env)).login} />)
+})
+
+// ---------- sign in with your face (PMS HR style) ----------
+// The phone reads the face (with a blink) and sends face numbers, plus the location and a selfie
+// when it has them. The server finds the one registered face that clearly matches and signs that
+// person in; at school (inside the geofence) a teacher is also checked in and marked Present.
+
+app.get('/login/face', async (c) => {
+  if (await currentUser(c)) return c.redirect('/dashboard', 303)
+  const s = await getFaceSettings(c.env)
+  if (!s.login) return c.redirect('/login', 303)
+  const fence = await getGeofence(c.env)
+  return barePage(c, 'Sign in with your face',
+    <AuthCard>
+      <h2 class="auth-title">Sign in with your face</h2>
+      <form method="post" action="/login/face" id="face-login" class="checkin"
+        data-lat={String(fence.lat)} data-lng={String(fence.lng)} data-radius={String(fence.radius)}>
+        <div class="camera" id="camera-box"><video id="cam" autoplay playsinline muted></video><div class="face-oval"></div></div>
+        <p class="geo-status" id="face-msg">Allow the camera when asked, look straight at it and blink once.</p>
+        <p class="hint" id="geo-msg">At school? Allow location too and you are checked in at the same time.</p>
+        <input type="hidden" name="lat" id="lat" />
+        <input type="hidden" name="lng" id="lng" />
+        <input type="hidden" name="accuracy" id="accuracy" />
+        <div class="cam-actions"><button type="button" class="btn btn-primary" id="retry" hidden>Try again</button></div>
+        <a href="/dashboard" id="next" hidden>Continue</a>
+      </form>
+      <p class="hint center">Your face is registered at your first self check-in at school. Not registered yet? <a href="/login">Log in with your password</a>.</p>
+      <div class="auth-alt"><a href="/login">Use ITS number and password instead</a></div>
+      <script type="module" src="/face-login.js"></script>
+    </AuthCard>)
+})
+
+app.post('/login/face', async (c) => {
+  const json = (status: 200 | 400 | 401 | 403 | 429, body: Record<string, unknown>) => c.json(body, status)
+  const s = await getFaceSettings(c.env)
+  if (!s.login) return json(403, { ok: false, error: 'Face sign-in is turned off. Use your password.' })
+  const ip = c.req.header('CF-Connecting-IP') ?? 'local'
+  const key = `face|${ip}`
+  if (await tooManyTries(c.env, key)) return json(429, { ok: false, error: 'Too many tries. Wait 10 minutes or log in with your password.' })
+  const body = await c.req.parseBody()
+  const sent = descriptorsFrom(body.descriptors, 3)
+  if (!sent.length) return json(400, { ok: false, error: 'No face was read. Try again.' })
+  const who = await identify(c.env, sent, s.max)
+  if ('error' in who) { await noteFailure(c.env, key); return json(401, { ok: false, error: who.error }) }
+  const user = await c.env.DB.prepare('SELECT id, role, status, full_name FROM users WHERE id = ?').bind(who.id).first<{ id: number; role: string; status: string; full_name: string }>()
+  if (!user || user.status !== 'active') return json(403, { ok: false, error: 'This account is not active. Contact the Principal.' })
+  await clearFailures(c.env, key)
+  await createSession(c, user.id)
+
+  // At school: also check in.
+  let checkedIn = false, note = ''
+  if (user.role !== 'coordinator' && body.lat) {
+    const loc = await checkLocation(c.env, body)
+    const photo = body.photo
+    if ('error' in loc) note = loc.error
+    else if (photo instanceof File && photo.size > 0 && photo.size <= MAX_PHOTO && photo.type === 'image/jpeg') {
+      await recordCheckin(c.env, user.id, todayISO(c.env.TIMEZONE), {
+        photo: await photo.arrayBuffer(), ...loc, faceDist: Math.round(who.dist * 1000) / 1000, via: 'face-login',
+        source: /ABNApp\//.test(c.req.header('User-Agent') ?? '') ? 'app' : 'browser',
+      })
+      checkedIn = true
+    }
+  }
+  flash(c, 'ok', checkedIn ? `Salaam ${user.full_name} — signed in and checked in (Present today).` : `Salaam ${user.full_name} — signed in with your face.${note ? ` Not checked in: ${note}` : ''}`)
+  return json(200, { ok: true, name: user.full_name, checkedIn })
 })
 
 app.post('/login', async (c) => {

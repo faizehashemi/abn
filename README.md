@@ -6,13 +6,18 @@ Built on Cloudflare Workers + D1 (SQLite, which also stores photos), using [Hono
 
 ---
 
-## Roles
+## Roles & permissions
 
-| Role | Can do |
+Access is set on **Roles** (`/admin/roles`). A role is a named set of permissions that applies either to **all teachers** or **only to the sections the holder heads**. One person can hold several roles; the widest grant wins.
+
+| Role | Notes |
 |---|---|
-| **Main Coordinator** (super admin) | Everything. Approves joining requests and every merit/demerit. Sees all data. Posts announcements. Marks and edits attendance. Creates sections and makes teachers Section Heads. Grants attendance rights. Edits policies. |
-| **Section Head** | Sees only teachers who share one of their sections. Sends merit/demerit requests to the Coordinator for approval. Sees their team's history and attendance. Marks attendance if the Coordinator grants it (own section or all teachers). |
-| **Teacher** | Their own profile, points, attendance calendar and announcements. Can see the leaderboard. |
+| **Principal** (built in) | Everything. At least one active person always keeps it. Administration-only accounts (not teachers) hold it too. |
+| **Section Head** (automatic) | Held by everyone named Mas'ool Awwal / Saani of a section on the **Sections** page. One person can head two or three sections. By default it views records, attendance and timetables of their sections and submits merit/demerit; its permissions are editable. |
+| **Attendance In-charge**, **Leave Approver**, **Merit Approver** | Ready-made examples. Create more, e.g. "Merit submitter", "Timetable in-charge". |
+| **Teacher** (everyone) | Own profile, points, attendance, leave, timetable, face check-in, leaderboard, announcements. |
+
+Permissions: view teachers · manage teachers · approve joining · assign sections & heads · manage sections · submit merit/demerit · approve merit/demerit · approve leave · mark attendance · view attendance & check-ins · view timetables · edit timetables · edit periods · announcements · policies · school settings · manage roles.
 
 ## Workflow
 
@@ -84,11 +89,21 @@ npx wrangler deploy                                 # attaches the raajsoftware.
 
 The sub-path is controlled by `BASE_PATH` (`/abn`) and `APP_URL` in `wrangler.jsonc`. Static files live in `public/abn/`. To move the portal to a different path or its own subdomain, change those two values, rename that folder and update `routes`.
 
-## Punching machine & selfie self check-in
+## Face check-in (geofenced) & face sign-in
 
-- **X990 (eSSL / ZKTeco) connection.** On the machine: *MENU → Comm. → Cloud Server Setting* — Enable Domain Name ON, Server Address `raajsoftware.com`, Port `80`, Proxy OFF. The machine pushes punches to `/iclock/…` (ADMS protocol). It then appears under **Devices** as *waiting for approval*; punches are only stored once the Principal approves it.
-- **Machine ID.** Each teacher's user number on the machine goes in *Account & permissions → Machine ID* on their page. Punches are linked by it (also retroactively).
-- **Self check-in** (menu item for teachers/heads). Locked until today's punch has arrived; then the front camera opens, the teacher takes a selfie (GPS recorded when allowed) and today's attendance becomes **Present**. The Principal sees punch time, selfie and location under **Check-ins**. Selfies are kept 90 days.
+The punching machine was removed. Attendance comes from a **selfie check-in at school**, modelled on PMS HR:
+
+- **Geofence.** Check-in works only within **50 m** of the school point (22.7126828, 75.850801). The phone's GPS is checked in the page and again on the server; fixes worse than ±150 m are refused. Change the point or radius under **School settings** (paste a Google Maps link or enter lat/lng).
+- **Face.** face-api (`@vladmandic/face-api`, loaded from jsDelivr) runs in the phone, asks for a blink, and sends 128 face numbers along with the selfie. The first check-in registers the face. Later ones must match (distance ≤ 0.5, adjustable 0.35–0.65 in School settings). The Principal can **Reset face registration** on a teacher's page.
+- **Sign in with your face** from the login page. The server picks the one registered face that clearly matches. At school with location on, it also checks the teacher in. There are 10 failed tries per network, then a 10-minute lock. It can be turned off in School settings.
+- **Check-ins** report: time, selfie, face match, distance and map link. Selfies are kept for 90 days.
+
+## Timetable
+
+**Periods** are the bell schedule (8 by default, times editable). For each teacher, **Edit** sets the section, subject and room for every weekday × period. The editor warns on clashes, i.e. the same section or room in a slot. Teachers see their week and today's classes on the dashboard. People with *view timetables* can open any teacher or a whole section, and see **Cover needed today** for classes whose teacher is absent or on leave.
+
+Tahfeez sections are **Marhala 1 – 8**.
+
 - **Android app.** `android/` is a thin WebView shell around the portal (see `android/README.md`). The APK is served from `public/abn/app/abn-portal.apk`; the download page is **https://raajsoftware.com/abn/app**.
 
 ## Email
@@ -112,6 +127,12 @@ src/routes/me.tsx            consent, profile, dashboard, leaderboard, my points
 src/routes/teachers.tsx      Section Head team view, teacher detail, merit/demerit submission
 src/routes/admin.tsx         approvals, teachers, bulk import, sections, announcements, policies, email log
 src/routes/attendance.tsx    mark/edit, CSV upload, monthly report, CSV export
+src/routes/checkin.tsx       geofenced face check-in + check-ins report
+src/routes/roles.tsx         roles & permissions
+src/routes/timetable.tsx     periods, weekly timetables, cover needed
+src/lib/permissions.ts       permission list and scope checks
+src/lib/face.ts              face matching (server side)
+public/abn/face.js           face scanning in the browser
 public/                      logo, CSS, small JS enhancements
 scripts/                     create-admin, seed-demo, e2e smoke test
 ```

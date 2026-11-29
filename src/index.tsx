@@ -7,8 +7,9 @@ import meRoutes from './routes/me'
 import teacherRoutes from './routes/teachers'
 import adminRoutes from './routes/admin'
 import attendanceRoutes from './routes/attendance'
+import rolesRoutes from './routes/roles'
+import timetableRoutes from './routes/timetable'
 import leaveRoutes from './routes/leave'
-import iclockRoutes from './routes/iclock'
 import checkinRoutes, { checkinsReport } from './routes/checkin'
 import { page, PageHead } from './views/layout'
 
@@ -19,18 +20,18 @@ app.use('*', originCheck)
 
 // Public: login, join, logout
 app.route('/', publicRoutes)
-// Punching machine (ADMS push) — authenticated by approved device serial, not by login.
-app.route('/iclock', iclockRoutes)
 
 // Everything below requires an approved, logged-in user (and completed onboarding).
 app.use('*', requireAuth)
 app.route('/', meRoutes)
 app.route('/', teacherRoutes)
+app.route('/admin/roles', rolesRoutes)
 app.route('/admin', adminRoutes)
 app.route('/attendance/checkins', checkinsReport)
 app.route('/attendance', attendanceRoutes)
 app.route('/checkin', checkinRoutes)
 app.route('/leave', leaveRoutes)
+app.route('/timetable', timetableRoutes)
 
 app.notFound((c) => (c.get('user')
   ? page(c, 'Not found', <><PageHead title="Page not found" /><p><a href="/dashboard">Back to dashboard</a></p></>, 404)
@@ -64,8 +65,6 @@ async function handle(request: Request, env: AppEnv['Bindings'], ctx: ExecutionC
   if (!base) return app.fetch(request, env, ctx)
 
   const url = new URL(request.url)
-  // Punching machines always call /iclock/… at the domain root.
-  if (url.pathname.startsWith('/iclock/')) return app.fetch(request, env, ctx)
   if (url.pathname !== base && !url.pathname.startsWith(base + '/')) {
     return Response.redirect(`${url.origin}${base}/`, 302)
   }

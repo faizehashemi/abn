@@ -1,4 +1,5 @@
-import type { Env, LeaveRow, Section, Wing } from '../types'
+import type { Env, LeaveRow, Section, User, Wing } from '../types'
+import { scopeSql } from './permissions'
 import { parseIds } from './util'
 
 // ---------- sections (many-to-many via user_sections) ----------
@@ -151,12 +152,15 @@ export function parseSectionFilter(value: string | undefined | null, sections: S
   return Number.isInteger(id) && id > 0 ? [id] : null
 }
 
-export async function pendingCounts(env: Env) {
+/** Pending items; with `user`, points and leave are limited to the teachers they may approve. */
+export async function pendingCounts(env: Env, user?: User) {
+  const p = user ? scopeSql(user, 'points.approve', 'u') : null
+  const l = user ? scopeSql(user, 'leave.approve', 'u') : null
   const row = await env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM users WHERE status = 'pending') AS users,
-            (SELECT COUNT(*) FROM points WHERE status = 'pending') AS points,
-            (SELECT COUNT(*) FROM leave_requests WHERE status = 'pending') AS leave`,
-  ).first<{ users: number; points: number; leave: number }>()
+            (SELECT COUNT(*) FROM points x JOIN users u ON u.id = x.teacher_id WHERE x.status = 'pending'${p ? ` AND ${p.sql}` : ''}) AS points,
+            (SELECT COUNT(*) FROM leave_requests x JOIN users u ON u.id = x.teacher_id WHERE x.status = 'pending'${l ? ` AND ${l.sql}` : ''}) AS leave`,
+  ).bind(...(p?.args ?? []), ...(l?.args ?? [])).first<{ users: number; points: number; leave: number }>()
   return { users: row?.users ?? 0, points: row?.points ?? 0, leave: row?.leave ?? 0 }
 }
 
@@ -174,4 +178,24 @@ export async function approvedLeaveBetween(env: Env, from: string, to: string): 
 export async function getSetting(env: Env, key: string): Promise<string> {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>()
   return row?.value ?? ''
+}
+
+// ---------- check-in geofence ----------
+
+export type Geofence = { lat: number; lng: number; radius: number }
+
+export async function getGeofence(env: Env): Promise<Geofence> {
+  const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN ('geofence_lat', 'geofence_lng', 'geofence_radius')`).all<{ key: string; value: string }>()
+  const v = Object.fromEntries(results.map((r) => [r.key, Number(r.value)]))
+  return { lat: v.geofence_lat ?? 22.7126828, lng: v.geofence_lng ?? 75.850801, radius: v.geofence_radius ?? 50 }
+}
+
+/** Great-circle distance in metres (haversine). */
+export function distanceMetres(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(a))
 }

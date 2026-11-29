@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import type { AppEnv, Env, LeaveKind, LeaveRow, User } from '../types'
 import { page, PageHead, Empty, StatusPill } from '../views/layout'
 import { AwayList, LEAVE_LABEL, leaveDates } from '../views/components'
-import { requireRole } from '../lib/auth'
+import { getUserById, isTeacher, requirePerm } from '../lib/auth'
+import { can, covers, scopeSql } from '../lib/permissions'
 import { SECTION_NAMES_SQL, approvedLeaveBetween } from '../lib/queries'
 import { escapeHtml, sendMails, wrapHtml } from '../lib/email'
 import { notifyAnnouncement } from '../lib/notify'
@@ -24,8 +25,12 @@ const app = new Hono<AppEnv>()
 const LEAVE_SELECT = `SELECT l.*, u.full_name AS teacher_name, ${SECTION_NAMES_SQL} AS section_name
   FROM leave_requests l JOIN users u ON u.id = l.teacher_id`
 
-export async function pendingLeave(env: Env): Promise<LeaveRow[]> {
-  const { results } = await env.DB.prepare(`${LEAVE_SELECT} WHERE l.status = 'pending' ORDER BY l.start_date, l.created_at`).all<LeaveRow>()
+/** Pending applications, limited to the approver's scope ('all' or the sections they head). */
+export async function pendingLeave(env: Env, scope: 'all' | number[] | null): Promise<LeaveRow[]> {
+  if (scope == null) return []
+  const ids = scope === 'all' ? null : scope
+  const filter = ids ? `AND EXISTS (SELECT 1 FROM user_sections us WHERE us.user_id = u.id AND us.section_id IN (${ids.map(() => '?').join(',')}))` : ''
+  const { results } = await env.DB.prepare(`${LEAVE_SELECT} WHERE l.status = 'pending' ${filter} ORDER BY l.start_date, l.created_at`).bind(...(ids ?? [])).all<LeaveRow>()
   return results
 }
 
@@ -76,21 +81,25 @@ app.get('/', async (c) => {
   const user = c.get('user')
   const tz = c.env.TIMEZONE
   const today = todayISO(tz)
-  const isCoord = user.role === 'coordinator'
+  const teacher = isTeacher(user)
+  const approver = can(user, 'leave.approve')
+  const isCoord = !teacher
   const upcoming = await approvedLeaveBetween(c.env, today, addDays(today, 30))
 
   let mine: LeaveRow[] = []
   let decided: LeaveRow[] = []
-  if (isCoord) {
-    decided = (await c.env.DB.prepare(`${LEAVE_SELECT} WHERE l.status != 'pending' ORDER BY l.start_date DESC LIMIT 60`).all<LeaveRow>()).results
-  } else {
+  if (approver) {
+    const f = scopeSql(user, 'leave.approve')
+    decided = (await c.env.DB.prepare(`${LEAVE_SELECT} WHERE l.status != 'pending' ${f ? `AND ${f.sql}` : ''} ORDER BY l.start_date DESC LIMIT 60`).bind(...(f?.args ?? [])).all<LeaveRow>()).results
+  }
+  if (teacher) {
     mine = (await c.env.DB.prepare(`${LEAVE_SELECT} WHERE l.teacher_id = ? ORDER BY l.start_date DESC LIMIT 60`).bind(user.id).all<LeaveRow>()).results
   }
 
   return page(c, 'Leave',
     <>
       <PageHead title="Leave" sub={isCoord ? 'Approve applications on the Approvals page. Approved leave is announced to all staff.' : 'Apply for Casual Leave (CL) or Evaluation Absent (EA). Once approved, all staff are told so your classes can be covered.'}
-        actions={isCoord ? <a class="btn btn-primary btn-sm" href="/admin/approvals#leave">Pending applications</a> : null} />
+        actions={approver ? <a class="btn btn-primary btn-sm" href="/admin/approvals#leave">Pending applications</a> : null} />
 
       <div class="grid-2">
         {!isCoord ? (
@@ -118,17 +127,18 @@ app.get('/', async (c) => {
         </section>
       </div>
 
-      {!isCoord ? (
+      {teacher ? (
         <section class="card">
           <h2>My applications</h2>
           {mine.length === 0 ? <Empty>You have not applied for leave yet.</Empty> : <LeaveTable rows={mine} tz={tz} today={today} viewer={user} />}
         </section>
-      ) : (
+      ) : null}
+      {approver ? (
         <section class="card">
           <h2>Decided applications</h2>
           {decided.length === 0 ? <Empty>No leave decided yet.</Empty> : <LeaveTable rows={decided} tz={tz} today={today} viewer={user} showName />}
         </section>
-      )}
+      ) : null}
     </>,
   )
 })
@@ -150,7 +160,7 @@ function LeaveTable(props: { rows: LeaveRow[]; tz: string; today: string; viewer
                 {l.status === 'pending' && l.teacher_id === props.viewer.id ? (
                   <form method="post" action={`/leave/${l.id}/cancel`} data-confirm="Withdraw this leave application?"><button class="btn btn-sm">Withdraw</button></form>
                 ) : null}
-                {l.status === 'approved' && props.viewer.role === 'coordinator' && l.end_date >= props.today ? (
+                {l.status === 'approved' && props.showName && can(props.viewer, 'leave.approve') && l.end_date >= props.today ? (
                   <form method="post" action={`/leave/${l.id}/revoke`} data-confirm={`Cancel ${l.teacher_name}'s approved leave? Staff will be told.`}><button class="btn btn-sm btn-demerit">Cancel leave</button></form>
                 ) : null}
               </td>
@@ -166,7 +176,7 @@ function LeaveTable(props: { rows: LeaveRow[]; tz: string; today: string; viewer
 
 app.post('/', async (c) => {
   const user = c.get('user')
-  if (user.role === 'coordinator') return c.redirect('/leave', 303)
+  if (!isTeacher(user)) return c.redirect('/leave', 303)
   const body = await c.req.parseBody()
   const kind: LeaveKind | null = body.kind === 'casual_leave' || body.kind === 'eval_absent' ? body.kind : null
   const start = str(body.start_date, 10)
@@ -223,7 +233,7 @@ async function tellApplicant(env: Env, l: LeaveRow, decision: string, note: stri
   }])
 }
 
-app.post('/:id/review', requireRole('coordinator'), async (c) => {
+app.post('/:id/review', requirePerm('leave.approve'), async (c) => {
   const me = c.get('user')
   const id = Number(c.req.param('id'))
   const body = await c.req.parseBody()
@@ -231,6 +241,8 @@ app.post('/:id/review', requireRole('coordinator'), async (c) => {
   const note = str(body.note, 200) || null
   const l = await getLeave(c.env, id)
   if (!decision || !l || l.status !== 'pending') return back(c, '/admin/approvals#leave', 'err', 'This application is no longer pending.')
+  const applicant = await getUserById(c.env, l.teacher_id)
+  if (!applicant || !covers(me, 'leave.approve', applicant)) return back(c, '/admin/approvals#leave', 'err', 'This teacher is outside the sections you can approve leave for.')
 
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(`UPDATE leave_requests SET status = ?, reviewed_by = ?, reviewed_at = datetime('now'), review_note = ? WHERE id = ? AND status = 'pending'`)
@@ -260,11 +272,13 @@ app.post('/:id/review', requireRole('coordinator'), async (c) => {
     : `Leave rejected for ${l.teacher_name}.`)
 })
 
-app.post('/:id/revoke', requireRole('coordinator'), async (c) => {
+app.post('/:id/revoke', requirePerm('leave.approve'), async (c) => {
   const me = c.get('user')
   const id = Number(c.req.param('id'))
   const l = await getLeave(c.env, id)
   if (!l || l.status !== 'approved') return back(c, '/leave', 'err', 'Only approved leave can be cancelled.')
+  const applicant = await getUserById(c.env, l.teacher_id)
+  if (!applicant || !covers(me, 'leave.approve', applicant)) return back(c, '/leave', 'err', 'This teacher is outside the sections you can manage leave for.')
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE leave_requests SET status = 'cancelled', reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?`).bind(me.id, id),
     c.env.DB.prepare('DELETE FROM attendance WHERE leave_id = ?').bind(id),

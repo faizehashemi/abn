@@ -5,9 +5,9 @@
 //   npm run seed:demo
 //
 // Demo logins (password = first name, "M" prefix skipped):
-//   Section Head (Primary):   10000001 / huzaifa   (M Huzaifa Master)
-//   Section Head (Secondary): 10000002 / taha      (M Taha Kamlapur, has attendance rights for own section)
-//   Teacher:                  10000003 / mustafa   (M Mustafa Kapadia)
+//   Mas'ool Awwal of Marhala 1 and 2:          10000001 / huzaifa   (M Huzaifa Master)
+//   Mas'ool Saani of Marhala 2, Awwal of 3:    10000002 / taha      (M Taha Kamlapur)
+//   Teacher:                                   10000003 / mustafa   (M Mustafa Kapadia)
 import { execFileSync } from 'node:child_process'
 import { writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,12 +23,13 @@ async function hash(pw) {
 }
 const q = (s) => (s == null ? 'NULL' : `'${String(s).replace(/'/g, "''")}'`)
 
-// Demo Tahfeez (Hifz) sections. Junior / Middle / Senior (Academics, in development) come from migrations.
-const sections = ['Hifz Stage 1', 'Hifz Stage 2', 'Hifz Stage 3', 'Administration']
+// Tahfeez sections Marhala 1 – 8 come from migrations (as do Junior / Middle / Senior under Academics).
+const sections = ['Marhala 1', 'Marhala 2', 'Marhala 3', 'Marhala 4']
+const uid = (its) => `(SELECT id FROM users WHERE its = '${its}')`
 const sid = (n) => `(SELECT id FROM sections WHERE name = '${sections[n - 1]}')`
 const people = [
-  ['10000001', 'M Huzaifa Master', 1, 'head', 'none'],
-  ['10000002', 'M Taha Kamlapur', 2, 'head', 'section'],
+  ['10000001', 'M Huzaifa Master', 1, 'teacher'],
+  ['10000002', 'M Taha Kamlapur', 2, 'teacher'],
   ['10000003', 'M Mustafa Kapadia', 1, 'teacher'],
   ['10000004', 'M Murtaza Rangwala', 1, 'teacher'],
   ['10000005', 'M Hussain Lokhandwala', 2, 'teacher'],
@@ -42,23 +43,30 @@ const pending = [['10000011', 'M Shabbir Bohra', 1], ['10000012', 'M Juzer Taher
 
 const lines = []
 sections.forEach((s) => lines.push(`INSERT OR IGNORE INTO sections (name, wing_id) VALUES (${q(s)}, (SELECT id FROM wings WHERE name = 'Tahfeez'));`))
-for (const [its, name, sec, role, scope = 'none'] of people) {
+for (const [its, name, sec, role] of people) {
   const pw = defaultPassword(name)
-  lines.push(`INSERT OR IGNORE INTO users (its, full_name, password_hash, role, status, section_id, attendance_scope, consent_at, profile_complete, phone, email, date_of_joining, qualification, designation, subjects, address, approved_at)
-VALUES (${q(its)}, ${q(name)}, ${q(await hash(pw))}, ${q(role)}, 'active', ${sid(sec)}, ${q(scope)}, datetime('now'), 1, '98260${its.slice(-5)}', ${q(pw + '@example.com')}, '2019-06-1${its.slice(-1)}', 'M.A. B.Ed.', ${q(role === 'head' ? 'Section Head' : 'Teacher')}, 'English', 'Saifee Nagar, Indore', datetime('now'));`)
+  lines.push(`INSERT OR IGNORE INTO users (its, full_name, password_hash, role, status, section_id, consent_at, profile_complete, phone, email, date_of_joining, qualification, designation, subjects, address, approved_at)
+VALUES (${q(its)}, ${q(name)}, ${q(await hash(pw))}, ${q(role)}, 'active', ${sid(sec)}, datetime('now'), 1, '98260${its.slice(-5)}', ${q(pw + '@example.com')}, '2019-06-1${its.slice(-1)}', 'M.A. B.Ed.', ${q(['10000001', '10000002'].includes(its) ? "Mas'ool" : 'Teacher')}, 'English', 'Saifee Nagar, Indore', datetime('now'));`)
 }
 for (const [its, name, sec] of pending) {
   lines.push(`INSERT OR IGNORE INTO users (its, full_name, password_hash, status, section_id) VALUES (${q(its)}, ${q(name)}, ${q(await hash(defaultPassword(name)))}, 'pending', ${sec ? sid(sec) : 'NULL'});`)
 }
-// Two head levels: 10000001 is 1st in charge (Mas'ool Awwal), 10000002 2nd in charge (Mas'ool Saani).
-lines.push(`UPDATE users SET head_level = CASE its WHEN '10000002' THEN 'saani' ELSE 'awwal' END WHERE role = 'head';`)
 // Sections live in user_sections; some teachers teach in two sections.
 lines.push(`INSERT OR IGNORE INTO user_sections (user_id, section_id) SELECT id, section_id FROM users WHERE section_id IS NOT NULL;`)
 lines.push(`INSERT OR IGNORE INTO user_sections (user_id, section_id) SELECT id, ${sid(2)} FROM users WHERE its IN ('10000001', '10000004');`)
-lines.push(`INSERT OR IGNORE INTO user_sections (user_id, section_id) SELECT id, ${sid(3)} FROM users WHERE its = '10000006';`)
+lines.push(`INSERT OR IGNORE INTO user_sections (user_id, section_id) SELECT id, ${sid(3)} FROM users WHERE its IN ('10000002', '10000006');`)
+// Section heads: one person can head several sections (Mas'ool Awwal = 1st in charge, Saani = 2nd).
+for (const [its, sec, level] of [['10000001', 1, 'awwal'], ['10000001', 2, 'awwal'], ['10000002', 2, 'saani'], ['10000002', 3, 'awwal']]) {
+  lines.push(`INSERT OR IGNORE INTO section_heads (section_id, user_id, level) SELECT ${sid(sec)}, id, '${level}' FROM users WHERE its = '${its}';`)
+}
+// A few weekly timetables (Mon–Sat, periods 1–4).
+const tt = [['10000001', [1, 2, 1, 2]], ['10000003', [1, 1, 4, 1]], ['10000004', [2, 1, 2, 2]], ['10000005', [2, 2, 3, 3]]]
+for (const [its, secs] of tt) {
+  for (let wd = 1; wd <= 6; wd++) secs.forEach((sec, i) => lines.push(`INSERT OR IGNORE INTO timetable (teacher_id, weekday, period_id, section_id, subject, room)
+SELECT ${uid(its)}, ${wd}, (SELECT id FROM periods ORDER BY sort, id LIMIT 1 OFFSET ${(i + wd) % 4}), ${sid(sec)}, ${q(['Hifz', 'Tajweed', 'Murajaat', 'Lisan ud-Dawat'][i])}, ${q('Room ' + (sec * 10 + i))};`))
+}
 
-const coord = `(SELECT id FROM users WHERE role = 'coordinator' ORDER BY id LIMIT 1)`
-const uid = (its) => `(SELECT id FROM users WHERE its = '${its}')`
+const coord = `(SELECT user_id FROM user_roles WHERE role_id = (SELECT id FROM roles WHERE system = 'principal') ORDER BY user_id LIMIT 1)`
 const pts = [
   ['10000003', 'merit', 5, 'Excellent board exam results', '10000001', 'approved'],
   ['10000003', 'demerit', 2, 'late coming', '10000001', 'approved'],
@@ -96,4 +104,4 @@ const dir = mkdtempSync(join(tmpdir(), 'abn-seed-'))
 const file = join(dir, 'seed.sql')
 writeFileSync(file, lines.join('\n'))
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'abn-teacher-portal-db', '--local', '--file', file], { stdio: 'inherit' })
-console.log('\n✔ Demo data loaded. Try 10000001 / huzaifa (Section Head) or 10000003 / mustafa (Teacher).')
+console.log('\n✔ Demo data loaded. Try 10000001 / huzaifa (Mas\'ool of Marhala 1 & 2) or 10000003 / mustafa (Teacher).')

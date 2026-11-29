@@ -38,11 +38,18 @@ export type User = {
   /** Comma-separated names of all the user's sections. */
   section_name?: string | null
   attendance_scope: AttendanceScope
+  /** Legacy column; headship now lives in section_heads and rights in roles. */
   head_level: HeadLevel | null
-  /** User ID as enrolled on the biometric punching machine. */
-  device_pin: string | null
-  /** Title of a head from their wing, e.g. "Mas'ool Awwal" (hydrated). */
-  head_title?: string | null
+  /** Sections this person heads (from section_heads). */
+  head_section_ids: number[]
+  /** Registered face: JSON list of face descriptors (see lib/face.ts). */
+  face?: string | null
+  face_at?: string | null
+  // ---- loaded for the logged-in user (and getUserWithAccess) ----
+  is_principal?: boolean
+  perms?: Record<string, 'all' | 'sections'>
+  role_names?: string[]
+  head_sections?: { section_id: number; name: string; level: 'awwal' | 'saani'; title: string }[]
   consent_at: string | null
   profile_complete: number
   phone: string | null

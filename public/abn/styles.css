@@ -396,3 +396,28 @@ body.bare { background: radial-gradient(circle at top, #2a3c63 0%, #1d2b4a 45%, 
 .selfie-thumb { width: 44px; height: 58px; object-fit: cover; border-radius: 8px; display: block; }
 .steps-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 [hidden] { display: none !important; }
+.geo-status { padding: 10px 14px; border-radius: 10px; margin: 0 0 14px; background: var(--cream); font-weight: 500; }
+.geo-status.geo-ok { background: var(--merit-bg); color: var(--merit); }
+.geo-status.geo-bad { background: var(--demerit-bg); color: var(--demerit); }
+.geo-status.geo-warn { background: var(--leave-bg); color: var(--leave); }
+
+/* ---------- roles, heads, timetable, face sign-in ---------- */
+.pill-role { background: var(--gold-soft); color: #6b5212; margin: 1px 2px; display: inline-block; }
+.heads-line { margin: 4px 0 0; font-size: 13px; color: #6b5212; }
+.inline-label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 500; }
+.inline-label select { width: auto; }
+.small-h { font-size: 14px; margin: 12px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.perm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.perm-groups .check { display: block; margin: 4px 0; font-weight: 400; }
+.heads-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.heads-form select { width: auto; min-width: 160px; }
+.timetable th, .timetable td { vertical-align: top; min-width: 110px; }
+.timetable tbody th { text-align: left; white-space: nowrap; }
+.timetable tbody th small { display: block; font-weight: 400; }
+.tt-cell { background: var(--cream); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; margin: 2px 0; display: flex; flex-direction: column; font-size: 13px; }
+.tt-today { background: #fbf6e8; }
+.tt-edit td { min-width: 130px; }
+.tt-edit select, .tt-edit input { font-size: 12px; padding: 4px 6px; margin: 2px 0; width: 100%; }
+.btn-face { margin-top: 10px; background: #fff; border-color: var(--gold); color: #6b5212; font-weight: 600; }
+.camera { position: relative; }
+.face-oval { position: absolute; left: 50%; top: 50%; width: 58%; aspect-ratio: 3 / 4; transform: translate(-50%, -50%); border: 3px dashed rgba(255,255,255,.85); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.18); }

@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import type { AppEnv, PointRow, User } from '../types'
 import { page, PageHead, Avatar, Empty, StatusPill } from '../views/layout'
-import { AttendanceCalendar, AttendanceSummary, PointsTable, ProfileForm, RoleOptions, ScoreCards, SectionChecks } from '../views/components'
-import { roleChoice, roleLabel, canGivePoints, canViewTeacher, getUserById, requireRole } from '../lib/auth'
-import { attendanceCounts, listSections, listWings, scoreboard, teacherTotals } from '../lib/queries'
+import { AttendanceCalendar, AttendanceSummary, PointsTable, ProfileForm, ScoreCards, SectionChecks } from '../views/components'
+import { canGivePoints, canViewTeacher, getUserById, isTeacher } from '../lib/auth'
+import { can, covers, headSectionIds } from '../lib/permissions'
+import { attendanceCounts, listSections, scoreboard, teacherTotals } from '../lib/queries'
 import { back, currentMonth, fmtDate, isISODate, isMonth, monthBounds, str, todayISO } from '../lib/util'
 import { notifyPointsApproved } from './admin'
 
@@ -11,19 +12,21 @@ const app = new Hono<AppEnv>()
 
 // ---------- section head: my team ----------
 
-app.get('/team', requireRole('head'), async (c) => {
+app.get('/team', async (c) => {
   const user = c.get('user')
-  if (!user.section_ids.length) {
-    return page(c, 'My Team', <><PageHead title="My Team" /><Empty>You have not been assigned a section yet. Please contact the Principal.</Empty></>)
+  const headed = headSectionIds(user)
+  if (!headed.length) {
+    return page(c, 'My Team', <><PageHead title="My Team" /><Empty>You do not head any section yet. The Principal assigns section heads on the Sections page.</Empty></>)
   }
-  const rows = await scoreboard(c.env, user.section_ids)
+  const rows = await scoreboard(c.env, headed)
+  const canGive = can(user, 'points.submit')
   const { results: requests } = await c.env.DB.prepare(
     `SELECT p.*, t.full_name AS teacher_name FROM points p JOIN users t ON t.id = p.teacher_id
       WHERE p.requested_by = ? ORDER BY p.created_at DESC LIMIT 30`,
   ).bind(user.id).all<PointRow>()
   return page(c, 'My Team',
     <>
-      <PageHead title={`My Team · ${user.section_name}`} sub="Select a teacher to view their full record or to add merit / demerit points." />
+      <PageHead title={`My Team · ${(user.head_sections ?? []).map((h) => h.name).join(', ')}`} sub="Teachers in the sections you head. Select a teacher to view their full record." />
       <div class="card table-wrap">
         {rows.length === 0 ? <Empty>No teachers in your section(s) yet.</Empty> : (
           <table class="table">
@@ -38,7 +41,7 @@ app.get('/team', requireRole('head'), async (c) => {
                   <td class="num"><b>{r.score}</b></td>
                   <td>#{r.rank}</td>
                   <td class="row-actions">
-                    {r.id !== user.id ? (
+                    {r.id !== user.id && canGive ? (
                       <>
                         <a class="btn btn-sm btn-merit" href={`/teachers/${r.id}?give=merit#give`}>+ Merit</a>
                         <a class="btn btn-sm btn-demerit" href={`/teachers/${r.id}?give=demerit#give`}>− Demerit</a>
@@ -82,9 +85,10 @@ async function loadVisible(c: any): Promise<{ viewer: User; target: User } | Res
   const viewer = c.get('user') as User
   const id = Number(c.req.param('id'))
   const target = Number.isInteger(id) ? await getUserById(c.env, id) : null
-  if (!target || target.role === 'coordinator') return c.notFound()
-  if (viewer.id === target.id) return c.redirect('/my/points', 303)
-  if (!canViewTeacher(viewer, target)) return c.text('Forbidden: this teacher is not in your section.', 403)
+  if (!target) return c.notFound()
+  if (viewer.id === target.id && isTeacher(target)) return c.redirect('/my/points', 303)
+  const admin = can(viewer, 'roles.manage') || can(viewer, 'teachers.manage') || can(viewer, 'sections.assign')
+  if (!canViewTeacher(viewer, target) && !admin) return c.text('Forbidden: this teacher is not in the sections you can see.', 403)
   return { viewer, target }
 }
 
@@ -95,7 +99,8 @@ app.get('/teachers/:id', async (c) => {
   const tz = c.env.TIMEZONE
   const month = isMonth(c.req.query('month')) ? c.req.query('month')! : currentMonth(tz)
   const { start, end } = monthBounds(month)
-  const isCoord = viewer.role === 'coordinator'
+  const approveOwn = covers(viewer, 'points.approve', t)
+  const mayAssign = can(viewer, 'sections.assign'), mayRoles = can(viewer, 'roles.manage'), mayManage = can(viewer, 'teachers.manage')
 
   const [totals, pts, att, monthCounts, allCounts] = await Promise.all([
     teacherTotals(c.env, t.id),
@@ -109,8 +114,13 @@ app.get('/teachers/:id', async (c) => {
   ])
   const records = Object.fromEntries(att.results.map((x) => [x.date, x.status]))
   const give = c.req.query('give') === 'demerit' ? 'demerit' : 'merit'
-  const sections = isCoord ? await listSections(c.env) : []
-  const wings = isCoord ? await listWings(c.env) : []
+  const sections = mayAssign || mayManage ? await listSections(c.env) : []
+  const { results: roles } = mayRoles
+    ? await c.env.DB.prepare(`SELECT r.id, r.name, r.scope, r.system, (SELECT 1 FROM user_roles ur WHERE ur.role_id = r.id AND ur.user_id = ?) AS has FROM roles r WHERE r.system IS NULL OR r.system = 'principal' ORDER BY r.system IS NULL, r.name`).bind(t.id).all<any>()
+    : { results: [] as any[] }
+  const { results: heads } = await c.env.DB.prepare(
+    `SELECT s.name, CASE WHEN sh.level = 'saani' THEN w.deputy_title ELSE w.head_title END AS title FROM section_heads sh JOIN sections s ON s.id = sh.section_id LEFT JOIN wings w ON w.id = s.wing_id WHERE sh.user_id = ?`,
+  ).bind(t.id).all<{ name: string; title: string | null }>()
 
   return page(c, t.full_name,
     <>
@@ -118,7 +128,9 @@ app.get('/teachers/:id', async (c) => {
         <Avatar id={t.id} name={t.full_name} photo={t.photo_key} size={84} />
         <div class="grow">
           <h1>{t.full_name}</h1>
-          <p class="muted">ITS {t.its} · {roleLabel(t)} · {t.section_name ?? 'No section'} · <StatusPill status={t.status} /></p>
+          <p class="muted">ITS {t.its} · {isTeacher(t) ? 'Teacher' : 'Administration'} · {t.section_name ?? 'No section'} · <StatusPill status={t.status} />
+            {t.face ? <span class="pill pill-approved">face registered</span> : null}</p>
+          {heads.length ? <p class="heads-line">Heads: {heads.map((h) => `${h.name} (${h.title ?? 'Section Head'})`).join(' · ')}</p> : null}
           <div class="kv-grid">
             <div><span>Phone</span>{t.phone ? <a href={`tel:${t.phone}`}>{t.phone}</a> : '—'}</div>
             <div><span>Email</span>{t.email ? <a href={`mailto:${t.email}`}>{t.email}</a> : '—'}</div>
@@ -137,7 +149,7 @@ app.get('/teachers/:id', async (c) => {
         {canGivePoints(viewer, t) ? (
           <section class="card" id="give">
             <h2>Add Merit / Demerit</h2>
-            <p class="muted small">{isCoord ? 'As Principal your entry is approved immediately.' : 'Your request will be sent to the Principal for approval.'}</p>
+            <p class="muted small">{approveOwn ? 'You can approve merit / demerit for this teacher, so your entry is approved immediately.' : 'Your request will be sent for approval.'}</p>
             <form method="post" action={`/teachers/${t.id}/points`} class="stack">
               <div class="segmented">
                 <label><input type="radio" name="kind" value="merit" checked={give === 'merit'} /> <span>+ Merit</span></label>
@@ -146,7 +158,7 @@ app.get('/teachers/:id', async (c) => {
               <label>Number of points<input type="number" name="points" min={1} max={100} value="1" required /></label>
               <label>Date<input type="date" name="event_date" value={todayISO(tz)} max={todayISO(tz)} required /></label>
               <label>Reason<textarea name="reason" rows={2} maxlength={300} required placeholder="e.g. late coming, excellent board results"></textarea></label>
-              <button class="btn btn-primary" type="submit">{isCoord ? 'Add entry' : 'Send for approval'}</button>
+              <button class="btn btn-primary" type="submit">{approveOwn ? 'Add entry' : 'Send for approval'}</button>
             </form>
           </section>
         ) : null}
@@ -163,49 +175,68 @@ app.get('/teachers/:id', async (c) => {
         <PointsTable rows={pts.results} showStatus showRequester />
       </section>
 
-      {isCoord ? (
-        <>
-          <section class="card">
-            <h2>Account &amp; permissions</h2>
-            <form method="post" action={`/admin/teachers/${t.id}/access`} class="form-grid">
-              <label>Role
-                <select name="role">
-                  <RoleOptions wings={wings} selected={roleChoice(t)} principal />
-                </select>
-              </label>
-              <fieldset class="span-2 fieldset">
-                <legend>Sections <span class="hint">a teacher can belong to several</span></legend>
+      {mayAssign || mayRoles || mayManage ? (
+        <section class="card">
+          <h2>Account &amp; permissions</h2>
+          <form method="post" action={`/admin/teachers/${t.id}/access`} class="stack">
+            {mayAssign ? (
+              <fieldset class="fieldset">
+                <input type="hidden" name="sections_form" value="1" />
+                <legend>Sections taught in <span class="hint">a teacher can belong to several · section heads are set on the Sections page</span></legend>
                 <SectionChecks sections={sections} selected={t.section_ids} />
               </fieldset>
-              <label>Attendance rights (heads)
-                <select name="attendance_scope">
-                  <option value="none" selected={t.attendance_scope === 'none'}>None</option>
-                  <option value="section" selected={t.attendance_scope === 'section'}>Own section(s)</option>
-                  <option value="all" selected={t.attendance_scope === 'all'}>All teachers</option>
-                </select>
-              </label>
-              <label>Machine ID (punching machine)
-                <input name="device_pin" value={t.device_pin ?? ''} maxlength={24} inputmode="numeric" placeholder="User no. on the X990" />
-              </label>
-              <label>Account status
+            ) : null}
+            {mayRoles ? (
+              <fieldset class="fieldset">
+                <input type="hidden" name="roles_form" value="1" />
+                <legend>Roles <a class="hint" href="/admin/roles">what each role can do →</a></legend>
+                <div class="check-grid">
+                  {roles.map((r) => (
+                    <label class="check">
+                      <input type="checkbox" name="role_ids" value={String(r.id)} checked={!!r.has} /> {r.name}
+                      <span class="muted small">{r.system === 'principal' ? ' (everything)' : r.scope === 'sections' ? ' (own sections)' : ''}</span>
+                    </label>
+                  ))}
+                </div>
+                <label class="inline-label">Account type
+                  <select name="kind">
+                    <option value="teacher" selected={isTeacher(t)}>Teacher (on rosters, attendance, leaderboard)</option>
+                    <option value="admin" selected={!isTeacher(t)}>Administration only (not a teacher)</option>
+                  </select>
+                </label>
+              </fieldset>
+            ) : null}
+            {mayManage && t.id !== viewer.id ? (
+              <label class="inline-label">
+                <input type="hidden" name="status_form" value="1" />
+                Account status
                 <select name="status">
                   <option value="active" selected={t.status === 'active'}>Active</option>
                   <option value="disabled" selected={t.status === 'disabled'}>Disabled</option>
                 </select>
               </label>
-              <div class="span-2"><button class="btn btn-primary" type="submit">Save access</button></div>
-            </form>
+            ) : null}
+            <div><button class="btn btn-primary" type="submit">Save</button></div>
+          </form>
+          {mayManage ? (
             <div class="row-actions" style="margin-top:12px">
               <form method="post" action={`/admin/teachers/${t.id}/reset-password`} data-confirm={`Reset ${t.full_name}'s password to their first name?`}>
                 <button class="btn btn-sm">Reset password to default</button>
               </form>
+              {t.face ? (
+                <form method="post" action={`/admin/teachers/${t.id}/reset-face`} data-confirm={`Clear ${t.full_name}'s registered face? They will register again at their next check-in.`}>
+                  <button class="btn btn-sm">Reset face registration</button>
+                </form>
+              ) : null}
             </div>
-          </section>
-          <details class="card">
-            <summary><h2 style="display:inline">Edit profile details</h2></summary>
-            <ProfileForm user={t} sections={sections} mode="admin" action={`/admin/teachers/${t.id}/profile`} />
-          </details>
-        </>
+          ) : null}
+        </section>
+      ) : null}
+      {mayManage ? (
+        <details class="card">
+          <summary><h2 style="display:inline">Edit profile details</h2></summary>
+          <ProfileForm user={t} sections={sections} mode="admin" action={`/admin/teachers/${t.id}/profile`} />
+        </details>
       ) : null}
     </>,
   )
@@ -228,7 +259,7 @@ app.post('/teachers/:id/points', async (c) => {
   if (!isISODate(date) || date > todayISO(c.env.TIMEZONE)) return back(c, url, 'err', 'Enter a valid date (not in the future).')
   if (!reason) return back(c, url, 'err', 'Please give a reason.')
 
-  if (viewer.role === 'coordinator') {
+  if (covers(viewer, 'points.approve', target)) {
     const res = await c.env.DB.prepare(
       `INSERT INTO points (teacher_id, kind, points, reason, event_date, status, requested_by, reviewed_by, reviewed_at)
        VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, datetime('now'))`,
@@ -239,7 +270,7 @@ app.post('/teachers/:id/points', async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO points (teacher_id, kind, points, reason, event_date, status, requested_by) VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
   ).bind(target.id, kind, points, reason, date, viewer.id).run()
-  return back(c, url, 'ok', `Request sent to the Principal: ${kind === 'merit' ? '+' : '−'}${points} ${kind} for ${target.full_name}.`)
+  return back(c, url, 'ok', `Request sent for approval: ${kind === 'merit' ? '+' : '−'}${points} ${kind} for ${target.full_name}.`)
 })
 
 export default app

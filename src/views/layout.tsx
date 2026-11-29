@@ -4,45 +4,35 @@ import { raw } from 'hono/html'
 import type { AppEnv, User } from '../types'
 import { takeFlash, type Flash } from '../lib/util'
 import { pendingCounts } from '../lib/queries'
-import { attendanceScope, roleLabel } from '../lib/auth'
+import { attendanceScope, attendanceViewScope, isTeacher, roleLabel } from '../lib/auth'
+import { can, headSectionIds, scopeOf } from '../lib/permissions'
 import { nameWords } from '../lib/crypto'
 
 type NavItem = { href: string; label: string; badge?: number }
 
 function navFor(user: User, pending: number): NavItem[] {
-  if (user.role === 'coordinator') {
-    return [
-      { href: '/dashboard', label: 'Dashboard' },
-      { href: '/admin/approvals', label: 'Approvals', badge: pending },
-      { href: '/admin/teachers', label: 'Teachers' },
-      { href: '/attendance/mark', label: 'Attendance' },
-      { href: '/attendance/checkins', label: 'Check-ins' },
-      { href: '/leave', label: 'Leave' },
-      { href: '/leaderboard', label: 'Leaderboard' },
-      { href: '/admin/announcements', label: 'Announcements' },
-      { href: '/admin/sections', label: 'Sections' },
-      { href: '/admin/policies', label: 'Policies' },
-      { href: '/admin/devices', label: 'Devices' },
-      { href: '/admin/email-log', label: 'Email Log' },
-      { href: '/settings', label: 'Settings' },
-    ]
-  }
-  const items: NavItem[] = [{ href: '/dashboard', label: 'Dashboard' }, { href: '/checkin', label: 'Self check-in' }]
-  if (user.role === 'head') items.push({ href: '/team', label: 'My Team' })
+  const teacher = isTeacher(user)
+  const items: NavItem[] = [{ href: '/dashboard', label: 'Dashboard' }]
+  if (teacher) items.push({ href: '/checkin', label: 'Self check-in' })
+  if (can(user, 'joining.approve') || can(user, 'points.approve') || can(user, 'leave.approve')) items.push({ href: '/admin/approvals', label: 'Approvals', badge: pending })
+  if (headSectionIds(user).length) items.push({ href: '/team', label: 'My Team' })
+  if (can(user, 'teachers.view') || can(user, 'teachers.manage')) items.push({ href: '/admin/teachers', label: 'Teachers' })
   if (attendanceScope(user) != null) items.push({ href: '/attendance/mark', label: 'Attendance' })
-  else if (user.role === 'head') items.push({ href: '/attendance/report', label: 'Team Attendance' })
-  items.push(
-    { href: '/leaderboard', label: 'Leaderboard' },
-    { href: '/my/points', label: 'My Points' },
-    { href: '/my/attendance', label: 'My Attendance' },
-    { href: '/leave', label: 'Leave' },
-    { href: '/announcements', label: 'Announcements' },
-    { href: '/profile', label: 'Profile' },
-    { href: '/settings', label: 'Settings' },
-  )
+  else if (attendanceViewScope(user) != null) items.push({ href: '/attendance/report', label: 'Attendance' })
+  if (attendanceViewScope(user) != null) items.push({ href: '/attendance/checkins', label: 'Check-ins' })
+  items.push({ href: '/timetable', label: 'Timetable' })
+  items.push({ href: '/leave', label: 'Leave' })
+  items.push({ href: '/leaderboard', label: 'Leaderboard' })
+  if (teacher) items.push({ href: '/my/points', label: 'My Points' }, { href: '/my/attendance', label: 'My Attendance' })
+  items.push({ href: can(user, 'announcements.post') ? '/admin/announcements' : '/announcements', label: 'Announcements' })
+  if (can(user, 'sections.manage') || can(user, 'sections.assign')) items.push({ href: '/admin/sections', label: 'Sections' })
+  if (can(user, 'roles.manage')) items.push({ href: '/admin/roles', label: 'Roles' })
+  if (can(user, 'policies.manage')) items.push({ href: '/admin/policies', label: 'Policies' })
+  if (can(user, 'settings.manage')) items.push({ href: '/admin/settings', label: 'School settings' })
+  if (teacher) items.push({ href: '/profile', label: 'Profile' })
+  items.push({ href: '/settings', label: 'My settings' })
   return items
 }
-
 
 export function Shell(props: { title: string; children: Child; bare?: boolean; flash?: Flash | null; user?: User | null; nav?: NavItem[]; path?: string }) {
   const { title, children, user, nav, path, flash } = props
@@ -112,9 +102,9 @@ export function Shell(props: { title: string; children: Child; bare?: boolean; f
 export async function page(c: Context<AppEnv>, title: string, body: Child, status: 200 | 400 | 403 | 404 = 200) {
   const user = c.get('user')
   let pending = 0
-  if (user?.role === 'coordinator') {
-    const p = await pendingCounts(c.env)
-    pending = p.users + p.points + p.leave
+  if (user && (can(user, 'joining.approve') || can(user, 'points.approve') || can(user, 'leave.approve'))) {
+    const p = await pendingCounts(c.env, user)
+    pending = (can(user, 'joining.approve') ? p.users : 0) + (scopeOf(user, 'points.approve') ? p.points : 0) + (scopeOf(user, 'leave.approve') ? p.leave : 0)
   }
   const flash = takeFlash(c)
   return c.html(

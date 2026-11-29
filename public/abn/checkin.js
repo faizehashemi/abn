@@ -1,101 +1,102 @@
-// Selfie check-in: live front camera → small JPEG, plus GPS if allowed.
-// Falls back to the phone's own camera picker when live camera access is unavailable.
-(function () {
-  const form = document.getElementById('checkin-form')
-  if (!form) return
-  const video = document.getElementById('cam')
-  const canvas = document.getElementById('shot')
-  const preview = document.getElementById('preview')
-  const msg = document.getElementById('cam-msg')
-  const snap = document.getElementById('snap')
-  const retake = document.getElementById('retake')
-  const send = document.getElementById('send')
-  const fileInput = document.getElementById('photo-file')
-  let stream = null
-  let blob = null
+// Geofenced face check-in (PMS HR style): GPS → inside the radius the front camera opens →
+// face-api reads the face (with a blink) → selfie + face numbers + location are posted.
+// The server re-checks the distance and compares the face with the registered one; the first
+// check-in registers the face.
+import { loadFace, openCamera, stopCamera, scanFace, faceFromImage, snapshot, metres } from './face.js'
 
-  // Location (optional): recorded with the check-in for the Principal.
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition((p) => {
-      document.getElementById('lat').value = p.coords.latitude
-      document.getElementById('lng').value = p.coords.longitude
-      document.getElementById('accuracy').value = Math.round(p.coords.accuracy)
-    }, () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 })
+const form = document.getElementById('checkin-form')
+if (form) {
+  const fence = { lat: +form.dataset.lat, lng: +form.dataset.lng, radius: +form.dataset.radius, maxAcc: +form.dataset.maxAccuracy }
+  const enrolled = form.dataset.enrolled === '1'
+  const $ = (id) => document.getElementById(id)
+  const status = $('geo-status'), box = $('camera-box'), video = $('cam'), preview = $('preview')
+  const msg = $('cam-msg'), start = $('snap'), retake = $('retake'), fileInput = $('photo-file')
+  let stream = null, inside = false, busy = false, done = false
+
+  loadFace().catch(() => {}) // start downloading the models straight away
+
+  const setStatus = (text, cls) => { status.textContent = text; status.className = 'geo-status ' + (cls || '') }
+  const say = (t) => { msg.textContent = t }
+
+  function onPosition(p) {
+    const { latitude, longitude, accuracy } = p.coords
+    $('lat').value = latitude; $('lng').value = longitude; $('accuracy').value = Math.round(accuracy)
+    const d = Math.round(metres(latitude, longitude, fence.lat, fence.lng))
+    if (accuracy > fence.maxAcc) { inside = false; setStatus(`📡 Weak GPS signal (±${Math.round(accuracy)} m). Move near a window or outside…`, 'geo-warn') }
+    else if (d <= fence.radius) { inside = true; setStatus(`✓ You are at school — ${d} m from the check-in point (±${Math.round(accuracy)} m).`, 'geo-ok') }
+    else { inside = false; setStatus(`✗ You are ${d} m from school. Check-in works within ${fence.radius} m.`, 'geo-bad') }
+    start.hidden = !inside || busy || done
+  }
+  function onGeoError(e) {
+    inside = false; start.hidden = true
+    setStatus(e.code === 1 ? '✗ Location access is blocked. Allow location for this app/site and reload.' : '✗ Could not get your location. Turn on GPS/Location and reload.', 'geo-bad')
+  }
+  if (!navigator.geolocation) onGeoError({ code: 0 })
+  else navigator.geolocation.watchPosition(onPosition, onGeoError, { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 })
+
+  async function submit(photo, descriptors, live) {
+    if (!inside) { say('You need to be at school to check in.'); return false }
+    say('Saving…')
+    const data = new FormData(form)
+    data.set('photo', photo, 'selfie.jpg')
+    data.set('descriptors', JSON.stringify(descriptors))
+    data.set('live', live ? '1' : '0')
+    try {
+      const res = await fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin' })
+      done = true
+      location.href = res.url || form.action
+      return true
+    } catch {
+      say('Could not upload. Check your internet connection and try again.')
+      return false
+    }
+  }
+
+  async function liveScan() {
+    busy = true; start.hidden = true; retake.hidden = true
+    box.hidden = false; preview.hidden = true; video.hidden = false
+    try {
+      if (!stream) stream = await openCamera(video)
+    } catch {
+      busy = false
+      return useFallback('Live camera is not available here.')
+    }
+    try {
+      const { descriptors } = await scanFace(video, { count: enrolled ? 2 : 3, blink: true, onStatus: say })
+      const photo = await snapshot(video)
+      preview.src = URL.createObjectURL(photo); preview.hidden = false; video.hidden = true
+      if (!(await submit(photo, descriptors, true))) { retake.hidden = false; busy = false }
+      else stopCamera(stream)
+    } catch (e) {
+      say(e.message || 'Face check failed. Try again.')
+      retake.hidden = false; busy = false
+    }
   }
 
   function useFallback(reason) {
-    msg.textContent = reason + ' Tap "Take selfie" to open your camera.'
-    video.hidden = true
-    snap.onclick = () => fileInput.click()
+    box.hidden = true
+    say(reason + ' Tap "Take selfie" to use your camera app.')
+    start.hidden = !inside
+    start.onclick = () => fileInput.click()
     fileInput.onchange = async () => {
       const f = fileInput.files && fileInput.files[0]
       if (!f) return
-      blob = await shrink(await loadImage(URL.createObjectURL(f)))
-      showPreview()
+      const img = new Image()
+      img.src = URL.createObjectURL(f)
+      await img.decode().catch(() => {})
+      say('Reading your face…')
+      let descriptors = null
+      try { descriptors = await faceFromImage(img) } catch { say('Face check could not load. Check the internet connection and reload.'); return }
+      if (!descriptors) { say('No face found in the photo. Take it again, facing the camera in good light.'); return }
+      const photo = await snapshot(img)
+      box.hidden = false; video.hidden = true; preview.src = URL.createObjectURL(photo); preview.hidden = false
+      await submit(photo, descriptors, false)
     }
   }
 
-  function loadImage(src) {
-    return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src })
-  }
-
-  function shrink(source) {
-    const w = source.videoWidth || source.naturalWidth
-    const h = source.videoHeight || source.naturalHeight
-    const scale = Math.min(1, 480 / Math.max(w, h))
-    canvas.width = Math.round(w * scale)
-    canvas.height = Math.round(h * scale)
-    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height)
-    return new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.75))
-  }
-
-  function showPreview() {
-    preview.src = URL.createObjectURL(blob)
-    preview.hidden = false
-    video.hidden = true
-    snap.hidden = true
-    retake.hidden = false
-    send.hidden = false
-    msg.textContent = 'Happy with it? Tap Check in.'
-  }
-
-  retake.onclick = () => {
-    blob = null
-    preview.hidden = true
-    if (stream) video.hidden = false
-    snap.hidden = false
-    retake.hidden = true
-    send.hidden = true
-    msg.textContent = 'Look at the camera and tap Take selfie.'
-  }
-
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false })
-      .then((s) => {
-        stream = s
-        video.srcObject = s
-        snap.onclick = async () => { blob = await shrink(video); showPreview() }
-      })
-      .catch(() => useFallback('Live camera is not available.'))
-  } else {
-    useFallback('Live camera is not supported here.')
-  }
-
-  form.addEventListener('submit', async (e) => {
-    if (!blob) { e.preventDefault(); msg.textContent = 'Please take a selfie first.'; return }
-    e.preventDefault()
-    send.disabled = true
-    send.textContent = 'Saving…'
-    const data = new FormData(form)
-    data.set('photo', blob, 'selfie.jpg')
-    try {
-      const res = await fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin' })
-      if (stream) stream.getTracks().forEach((t) => t.stop())
-      location.href = res.url || form.action
-    } catch {
-      send.disabled = false
-      send.textContent = 'Check in'
-      msg.textContent = 'Could not upload. Check your internet connection and try again.'
-    }
-  })
-})()
+  start.onclick = liveScan
+  retake.onclick = liveScan
+  say(enrolled
+    ? `At school, tap "Check in with face" — look at the camera and blink once.`
+    : `First time: your face will be registered at this check-in. Look straight at the camera in good light and blink once.`)
+}
