@@ -1,0 +1,13 @@
+{
+  "name": "ABN Teacher Portal",
+  "short_name": "ABN Portal",
+  "start_url": "/abn/dashboard",
+  "scope": "/abn/",
+  "display": "standalone",
+  "background_color": "#f7f4ec",
+  "theme_color": "#1d2b4a",
+  "icons": [
+    { "src": "/abn/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/abn/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

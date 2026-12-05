@@ -9,6 +9,9 @@ import adminRoutes from './routes/admin'
 import attendanceRoutes from './routes/attendance'
 import rolesRoutes from './routes/roles'
 import timetableRoutes from './routes/timetable'
+import notificationRoutes, { notifyAdmin } from './routes/notifications'
+import achievementRoutes from './routes/achievements'
+import { sendReminders } from './lib/notifications'
 import leaveRoutes from './routes/leave'
 import checkinRoutes, { checkinsReport } from './routes/checkin'
 import { page, PageHead } from './views/layout'
@@ -26,12 +29,15 @@ app.use('*', requireAuth)
 app.route('/', meRoutes)
 app.route('/', teacherRoutes)
 app.route('/admin/roles', rolesRoutes)
+app.route('/admin/notify', notifyAdmin)
 app.route('/admin', adminRoutes)
 app.route('/attendance/checkins', checkinsReport)
 app.route('/attendance', attendanceRoutes)
 app.route('/checkin', checkinRoutes)
 app.route('/leave', leaveRoutes)
 app.route('/timetable', timetableRoutes)
+app.route('/notifications', notificationRoutes)
+app.route('/achievements', achievementRoutes)
 
 app.notFound((c) => (c.get('user')
   ? page(c, 'Not found', <><PageHead title="Page not found" /><p><a href="/dashboard">Back to dashboard</a></p></>, 404)
@@ -91,7 +97,9 @@ async function handle(request: Request, env: AppEnv['Bindings'], ctx: ExecutionC
 
 export default {
   fetch: handle,
-  async scheduled(_event: ScheduledEvent, env: AppEnv['Bindings']) {
+  async scheduled(event: ScheduledEvent, env: AppEnv['Bindings']) {
+    // Daytime runs: pop "remind until read" notifications up again.
+    if (event.cron !== '30 20 * * *') return void (await sendReminders(env))
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Math.floor(Date.now() / 1000)),
       // Selfies are kept 90 days; the check-in record itself stays.

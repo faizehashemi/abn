@@ -6,11 +6,11 @@ import { USER_SELECT, getUserById, hydrateUser, isTeacher, requirePerm, roleLabe
 import { can, scopeOf, scopeSql } from '../lib/permissions'
 import { defaultPassword, hashPassword } from '../lib/crypto'
 import { SECTION_NAMES_SQL, getGeofence, inSections, listSections, listWings, parseSectionFilter, scoreboard, setUserSections, validSectionIds } from '../lib/queries'
-import { getFaceSettings } from '../lib/face'
 import { idList, one, saveProfile } from '../lib/profile'
 import { LeaveQueue, pendingLeave } from './leave'
 import { sendMails, wrapHtml, escapeHtml, emailProvider } from '../lib/email'
 import { notifyAnnouncement } from '../lib/notify'
+import { allStaff, notifyUsers } from '../lib/notifications'
 import { EMAIL_RE, ITS_RE, back, csvCell, fmtDate, fmtDateTime, parseCSV, str } from '../lib/util'
 import { pickText } from './me'
 
@@ -22,9 +22,12 @@ export async function notifyPointsApproved(env: Env, ids: number[]) {
   if (!ids.length) return
   const { results } = await env.DB.prepare(
     `SELECT p.*, u.email, u.full_name AS teacher_name FROM points p JOIN users u ON u.id = p.teacher_id
-      WHERE p.id IN (${ids.map(() => '?').join(',')}) AND p.status = 'approved' AND u.email IS NOT NULL`,
+      WHERE p.id IN (${ids.map(() => '?').join(',')}) AND p.status = 'approved'`,
   ).bind(...ids).all<PointRow & { email: string }>()
-  await sendMails(env, results.map((p) => {
+  for (const p of results) {
+    await notifyUsers(env, [p.teacher_id], { title: `You got ${p.kind === 'merit' ? '+' : '−'}${p.points} ${p.kind === 'merit' ? 'Merit' : 'Demerit'}`, body: `${fmtDate(p.event_date)} · ${p.reason}`, url: '/my/points', kind: 'points' })
+  }
+  await sendMails(env, results.filter((p) => p.email).map((p) => {
     const label = `${p.kind === 'merit' ? '+' : '−'}${p.points} ${p.kind === 'merit' ? 'Merit' : 'Demerit'}`
     const text = `Dear ${p.teacher_name},\n\nYou received ${label} on ${fmtDate(p.event_date)} for: ${p.reason}.\n\nView your record: ${env.APP_URL}/my/points`
     return {
@@ -68,7 +71,8 @@ app.get('/approvals', requirePerm('joining.approve', 'points.approve', 'leave.ap
                 <div class="queue-item">
                   <div class="grow">
                     <b>{u.full_name}</b> <span class="muted">· ITS {u.its}</span>
-                    <div class="muted small">Requested {fmtDateTime(u.created_at, tz)}{u.section_name ? ` · wants ${u.section_name}` : ''}</div>
+                    <div class="muted small">Requested {fmtDateTime(u.created_at, tz)} · Tadreeb ul Huffaz: {u.tadreeb ? 'done ✓' : 'not yet'}</div>
+                    <div class="hint">Tick the section(s) they will teach in:</div>
                   </div>
                   <form method="post" action={`/admin/users/${u.id}/approve`} class="inline-form approve-form">
                     <SectionChecks sections={sections} selected={u.section_ids} />
@@ -205,7 +209,7 @@ app.get('/teachers', requirePerm('teachers.view'), async (c) => {
       <div class="card table-wrap">
         {results.length === 0 ? <Empty>No teachers match.</Empty> : (
           <table class="table">
-            <thead><tr><th>Teacher</th><th>ITS</th><th>Section</th><th>Heads / roles</th><th>Onboarding</th><th class="num">Score</th></tr></thead>
+            <thead><tr><th>Teacher</th><th>ITS</th><th>Section</th><th>Heads / roles</th><th>Tadreeb</th><th>Onboarding</th><th class="num">Score</th></tr></thead>
             <tbody>
               {results.map((u) => {
                 const s = scores.get(u.id)
@@ -219,6 +223,7 @@ app.get('/teachers', requirePerm('teachers.view'), async (c) => {
                       {u.role_list ? <span class="pill pill-role">{u.role_list}</span> : null}
                       {!u.heads_of && !u.role_list ? <span class="muted">Teacher</span> : null}
                     </td>
+                    <td>{u.tadreeb ? '✓' : <span class="muted">—</span>}</td>
                     <td>{u.profile_complete ? <span class="pill pill-approved">Complete</span> : u.consent_at ? <span class="pill pill-pending">Profile pending</span> : <span class="pill pill-pending">Not consented</span>}</td>
                     <td class="num">{s ? <b>{s.score}</b> : '—'}</td>
                   </tr>
@@ -235,10 +240,10 @@ app.get('/teachers', requirePerm('teachers.view'), async (c) => {
 app.get('/teachers/export', requirePerm('teachers.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(`${USER_SELECT} WHERE u.role != 'coordinator' ORDER BY u.full_name`).all<User>()
   const scores = new Map((await scoreboard(c.env)).map((r) => [r.id, r]))
-  const head = ['ITS', 'Full Name', 'Section', 'Role', 'Status', 'Phone', 'Email', 'Date of Joining', 'Qualification', 'Designation', 'Subjects', 'Address', 'Merits', 'Demerits', 'Score']
+  const head = ['ITS', 'Full Name', 'Section', 'Role', 'Status', 'Phone', 'Email', 'Date of Joining', 'Qualification', 'Designation', 'Subjects', 'Address', 'Tadreeb ul Huffaz', 'Merits', 'Demerits', 'Score']
   const lines = [head.join(',')].concat(results.map((u) => {
     const s = scores.get(u.id)
-    return [u.its, u.full_name, u.section_name, u.role, u.status, u.phone, u.email, u.date_of_joining, u.qualification, u.designation, u.subjects, u.address, s?.merits ?? 0, s?.demerits ?? 0, s?.score ?? 0].map(csvCell).join(',')
+    return [u.its, u.full_name, u.section_name, u.role, u.status, u.phone, u.email, u.date_of_joining, u.qualification, u.designation, u.subjects, u.address, u.tadreeb ? 'Yes' : 'No', s?.merits ?? 0, s?.demerits ?? 0, s?.score ?? 0].map(csvCell).join(',')
   }))
   return c.body(lines.join('\r\n'), 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="abn-teachers.csv"' })
 })
@@ -396,11 +401,6 @@ app.post('/teachers/:id/reset-password', requirePerm('teachers.manage'), async (
   return back(c, `/teachers/${id}`, 'ok', `Password reset. ${target.full_name} can log in with "${pw}".`)
 })
 
-app.post('/teachers/:id/reset-face', requirePerm('teachers.manage'), async (c) => {
-  const id = Number(c.req.param('id'))
-  await c.env.DB.prepare('UPDATE users SET face = NULL, face_at = NULL WHERE id = ?').bind(id).run()
-  return back(c, `/teachers/${id}`, 'ok', 'Face registration cleared. They will register again on their next selfie check-in.')
-})
 
 app.post('/teachers/:id/profile', requirePerm('teachers.manage'), async (c) => {
   const id = Number(c.req.param('id'))
@@ -679,6 +679,7 @@ app.post('/announcements', requirePerm('announcements.post'), async (c) => {
   const res = await c.env.DB.prepare('INSERT INTO announcements (title, body, important, created_by) VALUES (?, ?, ?, ?)')
     .bind(title, text, body.important === '1' ? 1 : 0, c.get('user').id).run()
   if (body.email === '1') c.executionCtx.waitUntil(notifyAnnouncement(c.env, Number(res.meta.last_row_id)))
+  c.executionCtx.waitUntil((async () => notifyUsers(c.env, await allStaff(c.env), { title: `${body.important === '1' ? 'Important: ' : ''}${title}`, body: text.slice(0, 300), url: '/announcements', kind: 'announcement' }))())
   return back(c, '/admin/announcements', 'ok', `Announcement published${body.email === '1' ? ' and emails queued' : ''}.`)
 })
 
@@ -767,17 +768,16 @@ app.get('/email-log', requirePerm('settings.manage'), async (c) => {
   )
 })
 
-// ---------- settings: check-in location & face matching ----------
+// ---------- settings: check-in location ----------
 
 app.get('/settings', requirePerm('settings.manage'), async (c) => {
   const fence = await getGeofence(c.env)
-  const face = await getFaceSettings(c.env)
   return page(c, 'Portal settings',
     <>
       <PageHead title="Portal settings" />
       <div class="grid-2">
         <section class="card">
-          <h2>Self check-in location</h2>
+          <h2>Check-in location</h2>
           <p class="muted small">Teachers can check in only within the radius of this point. Current point:{' '}
             <a href={`https://www.google.com/maps?q=${fence.lat},${fence.lng}&z=17`} target="_blank" rel="noopener">open in Google Maps</a>.</p>
           <form method="post" action="/admin/settings/geofence" class="stack">
@@ -792,15 +792,9 @@ app.get('/settings', requirePerm('settings.manage'), async (c) => {
           </form>
         </section>
         <section class="card">
-          <h2>Face matching</h2>
-          <form method="post" action="/admin/settings/face" class="stack">
-            <label>Match strictness (0.35 strict – 0.65 lenient)
-              <input name="face_max" type="number" step="0.01" min={0.35} max={0.65} value={String(face.max)} required />
-            </label>
-            <label class="check"><input type="checkbox" name="face_login" value="1" checked={face.login} /> Allow "Sign in with your face" on the login page</label>
-            <p class="hint">0.50 is the usual setting (same as PMS HR). Lower it if the wrong person is ever matched; raise it if people with poor light are often refused.</p>
-            <button class="btn btn-primary">Save face settings</button>
-          </form>
+          <h2>Email &amp; notifications</h2>
+          <p class="muted small">Browser notifications: {c.env.VAPID_PUBLIC_KEY && c.env.VAPID_PRIVATE_KEY ? 'ready.' : 'not configured (VAPID keys missing) — only the in-app inbox works.'}</p>
+          <p><a href="/admin/notify">Send a notification →</a></p>
           <p><a href="/admin/email-log">Email log &amp; test email →</a></p>
         </section>
       </div>
@@ -825,14 +819,5 @@ app.post('/settings/geofence', requirePerm('settings.manage'), async (c) => {
   return back(c, '/admin/settings', 'ok', `Check-in location saved: ${radius} m around ${lat}, ${lng}.`)
 })
 
-app.post('/settings/face', requirePerm('settings.manage'), async (c) => {
-  const body = await c.req.parseBody()
-  const max = Math.max(0.35, Math.min(0.65, Number(body.face_max) || 0.5))
-  await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('face_max', ?)`).bind(String(max)),
-    c.env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('face_login', ?)`).bind(body.face_login === '1' ? '1' : '0'),
-  ])
-  return back(c, '/admin/settings', 'ok', 'Face settings saved.')
-})
 
 export default app

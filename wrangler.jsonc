@@ -46,11 +46,13 @@
     "MAIL_FROM_NAME": "ABN Teacher Portal",
     "SMTP_HOST": "smtp.gmail.com",
     "SMTP_PORT": "587",
-    "SMTP_USER": "tahfeez@abnschoolindore.in"
+    "SMTP_USER": "tahfeez@abnschoolindore.in",
+    // Browser notifications (web push). The matching private key is the secret VAPID_PRIVATE_KEY.
+    "VAPID_PUBLIC_KEY": "BDBaFuqMrf4pQ6LPOe1ZxrOJFLowBYRKK5FNdGsEd1q2C4v8OCcqVXxf7fBkx2qMgLC82FOQkuyrbZ0gY5QnpU4"
   },
 
-  // Daily clean-up of expired login sessions (02:00 IST).
-  "triggers": { "crons": ["30 20 * * *"] },
+  // 02:00 IST daily clean-up; 08:30, 11:30, 14:30 and 17:30 IST: "remind until read" notifications.
+  "triggers": { "crons": ["30 20 * * *", "0 3,6,9,12 * * *"] },
 
   "observability": { "enabled": true }
 }

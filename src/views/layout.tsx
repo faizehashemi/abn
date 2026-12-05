@@ -4,16 +4,18 @@ import { raw } from 'hono/html'
 import type { AppEnv, User } from '../types'
 import { takeFlash, type Flash } from '../lib/util'
 import { pendingCounts } from '../lib/queries'
+import { unreadCount } from '../lib/notifications'
 import { attendanceScope, attendanceViewScope, isTeacher, roleLabel } from '../lib/auth'
 import { can, headSectionIds, scopeOf } from '../lib/permissions'
 import { nameWords } from '../lib/crypto'
 
 type NavItem = { href: string; label: string; badge?: number }
 
-function navFor(user: User, pending: number): NavItem[] {
+function navFor(user: User, pending: number, unread: number): NavItem[] {
   const teacher = isTeacher(user)
   const items: NavItem[] = [{ href: '/dashboard', label: 'Dashboard' }]
-  if (teacher) items.push({ href: '/checkin', label: 'Self check-in' })
+  if (teacher) items.push({ href: '/checkin', label: 'Check in' })
+  items.push({ href: '/notifications', label: 'Notifications', badge: unread })
   if (can(user, 'joining.approve') || can(user, 'points.approve') || can(user, 'leave.approve')) items.push({ href: '/admin/approvals', label: 'Approvals', badge: pending })
   if (headSectionIds(user).length) items.push({ href: '/team', label: 'My Team' })
   if (can(user, 'teachers.view') || can(user, 'teachers.manage')) items.push({ href: '/admin/teachers', label: 'Teachers' })
@@ -22,9 +24,11 @@ function navFor(user: User, pending: number): NavItem[] {
   if (attendanceViewScope(user) != null) items.push({ href: '/attendance/checkins', label: 'Check-ins' })
   items.push({ href: '/timetable', label: 'Timetable' })
   items.push({ href: '/leave', label: 'Leave' })
+  items.push({ href: '/achievements', label: 'Achievements' })
   items.push({ href: '/leaderboard', label: 'Leaderboard' })
   if (teacher) items.push({ href: '/my/points', label: 'My Points' }, { href: '/my/attendance', label: 'My Attendance' })
   items.push({ href: can(user, 'announcements.post') ? '/admin/announcements' : '/announcements', label: 'Announcements' })
+  if (can(user, 'notifications.send')) items.push({ href: '/admin/notify', label: 'Send notification' })
   if (can(user, 'sections.manage') || can(user, 'sections.assign')) items.push({ href: '/admin/sections', label: 'Sections' })
   if (can(user, 'roles.manage')) items.push({ href: '/admin/roles', label: 'Roles' })
   if (can(user, 'policies.manage')) items.push({ href: '/admin/policies', label: 'Policies' })
@@ -34,7 +38,7 @@ function navFor(user: User, pending: number): NavItem[] {
   return items
 }
 
-export function Shell(props: { title: string; children: Child; bare?: boolean; flash?: Flash | null; user?: User | null; nav?: NavItem[]; path?: string }) {
+export function Shell(props: { title: string; children: Child; bare?: boolean; flash?: Flash | null; user?: User | null; nav?: NavItem[]; path?: string; vapid?: string }) {
   const { title, children, user, nav, path, flash } = props
   return (
     <>
@@ -48,6 +52,9 @@ export function Shell(props: { title: string; children: Child; bare?: boolean; f
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600&display=swap" />
         <link rel="stylesheet" href="/styles.css" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <meta name="theme-color" content="#1d2b4a" />
+        {user && props.vapid ? <meta name="push-key" content={props.vapid} /> : null}
         <script src="/app.js" defer></script>
       </head>
       <body class={props.bare ? 'bare' : ''}>
@@ -84,6 +91,17 @@ export function Shell(props: { title: string; children: Child; bare?: boolean; f
                 {flash ? <div class={`flash flash-${flash.type}`}>{flash.msg}</div> : null}
                 {children}
               </main>
+            <dialog class="modal" id="notify-ask">
+              <div class="modal-head">
+                <img src="/logo.jpg" alt="" />
+                <h2>Turn on notifications</h2>
+              </div>
+              <p id="notify-ask-text">Get a pop-up on this phone when the Principal sends a message, when your leave is decided, and for important updates.</p>
+              <div class="row-actions">
+                <button type="button" class="btn btn-primary" id="notify-allow">Allow notifications</button>
+                <button type="button" class="btn" id="notify-later">Remind me later</button>
+              </div>
+            </dialog>
             </div>
           </>
         ) : (
@@ -106,9 +124,10 @@ export async function page(c: Context<AppEnv>, title: string, body: Child, statu
     const p = await pendingCounts(c.env, user)
     pending = (can(user, 'joining.approve') ? p.users : 0) + (scopeOf(user, 'points.approve') ? p.points : 0) + (scopeOf(user, 'leave.approve') ? p.leave : 0)
   }
+  const unread = user ? await unreadCount(c.env, user.id) : 0
   const flash = takeFlash(c)
   return c.html(
-    <Shell title={title} user={user} nav={user ? navFor(user, pending) : undefined} path={c.req.path} flash={flash}>
+    <Shell title={title} user={user} nav={user ? navFor(user, pending, unread) : undefined} path={c.req.path} flash={flash} vapid={c.env.VAPID_PUBLIC_KEY}>
       {body}
     </Shell>,
     status,

@@ -3,10 +3,10 @@ import type { AppEnv, Env, LeaveKind, LeaveRow, User } from '../types'
 import { page, PageHead, Empty, StatusPill } from '../views/layout'
 import { AwayList, LEAVE_LABEL, leaveDates } from '../views/components'
 import { getUserById, isTeacher, requirePerm } from '../lib/auth'
-import { can, covers, scopeSql } from '../lib/permissions'
+import { can, covers, headSectionIds, isManager, scopeSql } from '../lib/permissions'
 import { SECTION_NAMES_SQL, approvedLeaveBetween } from '../lib/queries'
 import { escapeHtml, sendMails, wrapHtml } from '../lib/email'
-import { notifyAnnouncement } from '../lib/notify'
+import { notifyUsers, usersWithPermission } from '../lib/notifications'
 import { ATT_CODE, addDays, back, dateRange, fmtDateTime, isISODate, str, todayISO, weekdayMon0 } from '../lib/util'
 
 // Leave workflow
@@ -57,7 +57,7 @@ export function LeaveQueue(props: { rows: LeaveRow[]; tz: string }) {
               <span class={`code-chip code-${l.kind}`}>{ATT_CODE[l.kind]}</span>
               <div class="grow">
                 <div>
-                  <a href={`/teachers/${l.teacher_id}`}><b>{l.teacher_name}</b></a> requests <b>{LEAVE_LABEL[l.kind]}</b> for <b>{leaveDates(l)}</b> ({dayCount(l)})
+                  <a href={`/teachers/${l.teacher_id}`}><b>{l.teacher_name}</b></a> requests <b>leave</b> for <b>{leaveDates(l)}</b> ({dayCount(l)})
                 </div>
                 <div class="muted small">Reason: {l.reason}</div>
                 <div class="muted small">{l.section_name ?? 'No section'} · applied {fmtDateTime(l.created_at, props.tz)}</div>
@@ -98,7 +98,7 @@ app.get('/', async (c) => {
 
   return page(c, 'Leave',
     <>
-      <PageHead title="Leave" sub={isCoord ? 'Approve applications on the Approvals page. Approved leave is announced to all staff.' : 'Apply for Casual Leave (CL) or Evaluation Absent (EA). Once approved, all staff are told so your classes can be covered.'}
+      <PageHead title="Leave" sub={isCoord ? 'Approve applications on the Approvals page. Approved leave is announced to all staff.' : 'Choose the dates and give a reason. Once approved, the Principal and your section heads are told so your classes can be covered.'}
         actions={approver ? <a class="btn btn-primary btn-sm" href="/admin/approvals#leave">Pending applications</a> : null} />
 
       <div class="grid-2">
@@ -106,10 +106,6 @@ app.get('/', async (c) => {
           <section class="card">
             <h2>Apply for leave</h2>
             <form method="post" action="/leave" class="stack">
-              <div class="segmented">
-                <label><input type="radio" name="kind" value="casual_leave" checked /> <span>CL · Casual Leave</span></label>
-                <label><input type="radio" name="kind" value="eval_absent" /> <span>EA · Evaluation Absent</span></label>
-              </div>
               <div class="form-grid">
                 <label>From<input type="date" name="start_date" min={today} value={today} required /></label>
                 <label>To<input type="date" name="end_date" min={today} value={today} required /></label>
@@ -123,7 +119,7 @@ app.get('/', async (c) => {
 
         <section class="card">
           <h2>Who's away · next 30 days</h2>
-          <AwayList rows={upcoming} today={today} empty="No approved leave in the next 30 days." />
+          <AwayList rows={upcoming} today={today} empty="No approved leave in the next 30 days." names={isManager(user) || headSectionIds(user).length > 0} />
         </section>
       </div>
 
@@ -178,13 +174,13 @@ app.post('/', async (c) => {
   const user = c.get('user')
   if (!isTeacher(user)) return c.redirect('/leave', 303)
   const body = await c.req.parseBody()
-  const kind: LeaveKind | null = body.kind === 'casual_leave' || body.kind === 'eval_absent' ? body.kind : null
+  // One kind of application: from, to and a reason. Approved days are recorded as CL.
+  const kind: LeaveKind = 'casual_leave'
   const start = str(body.start_date, 10)
   const end = str(body.end_date, 10)
   const reason = str(body.reason, 300)
   const today = todayISO(c.env.TIMEZONE)
 
-  if (!kind) return back(c, '/leave', 'err', 'Choose CL or EA.')
   if (!isISODate(start) || !isISODate(end)) return back(c, '/leave', 'err', 'Enter valid dates.')
   if (start < today) return back(c, '/leave', 'err', 'Leave can only be applied for today or later. Ask the Principal to record past days.')
   if (end < start) return back(c, '/leave', 'err', '"To" date must be on or after the "From" date.')
@@ -199,7 +195,11 @@ app.post('/', async (c) => {
 
   await c.env.DB.prepare('INSERT INTO leave_requests (teacher_id, kind, start_date, end_date, reason) VALUES (?, ?, ?, ?, ?)')
     .bind(user.id, kind, start, end, reason).run()
-  return back(c, '/leave', 'ok', `Leave application sent to the Principal: ${LEAVE_LABEL[kind]}, ${leaveDates({ start_date: start, end_date: end })}.`)
+  c.executionCtx.waitUntil((async () => {
+    const to = (await usersWithPermission(c.env, 'leave.approve', user.section_ids)).filter((id) => id !== user.id)
+    await notifyUsers(c.env, to, { title: `Leave request: ${user.full_name}`, body: `${leaveDates({ start_date: start, end_date: end })} · ${reason}`, url: '/admin/approvals#leave', kind: 'leave' })
+  })())
+  return back(c, '/leave', 'ok', `Leave application sent for approval: ${leaveDates({ start_date: start, end_date: end })}.`)
 })
 
 app.post('/:id/cancel', async (c) => {
@@ -215,16 +215,20 @@ async function getLeave(env: Env, id: number) {
   return env.DB.prepare(`${LEAVE_SELECT} WHERE l.id = ?`).bind(id).first<LeaveRow & { email?: string }>()
 }
 
-/** Pop-up announcement + email to everyone, without the teacher's private reason. */
-async function broadcast(env: Env, by: number, title: string, text: string) {
-  const res = await env.DB.prepare('INSERT INTO announcements (title, body, important, created_by) VALUES (?, ?, 1, ?)').bind(title, text, by).run()
-  await notifyAnnouncement(env, Number(res.meta.last_row_id), title)
+/**
+ * Tells the people responsible for the teacher (Principals and those who can see their record,
+ * e.g. their section heads) so classes can be covered — not all staff, and never the reason.
+ */
+async function broadcast(env: Env, l: LeaveRow, by: number, title: string, text: string) {
+  const applicant = await getUserById(env, l.teacher_id)
+  const to = (await usersWithPermission(env, 'teachers.view', applicant?.section_ids ?? [])).filter((id) => id !== by && id !== l.teacher_id)
+  await notifyUsers(env, to, { title, body: text, url: '/leave', kind: 'leave' })
 }
 
 async function tellApplicant(env: Env, l: LeaveRow, decision: string, note: string | null) {
   const u = await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(l.teacher_id).first<{ email: string | null }>()
   if (!u?.email) return
-  const what = `${LEAVE_LABEL[l.kind]} for ${leaveDates(l)}`
+  const what = `leave for ${leaveDates(l)}`
   await sendMails(env, [{
     to: u.email,
     subject: `Leave ${decision}: ${what}`,
@@ -260,15 +264,16 @@ app.post('/:id/review', requirePerm('leave.approve'), async (c) => {
 
   c.executionCtx.waitUntil((async () => {
     await tellApplicant(c.env, l, decision, note)
+    await notifyUsers(c.env, [l.teacher_id], { title: `Leave ${decision}: ${leaveDates(l)}`, body: note ? `Note: ${note}` : '', url: '/leave', kind: 'leave' })
     if (decision === 'approved') {
       const who = `${l.teacher_name}${l.section_name ? ` (${l.section_name})` : ''}`
-      await broadcast(c.env, me.id,
+      await broadcast(c.env, l, me.id,
         `On leave: ${l.teacher_name} · ${leaveDates(l)}`,
-        `${who} will be away on ${leaveDates(l)} (${dayCount(l)}) — ${LEAVE_LABEL[l.kind]}.\n\nPlease make the necessary arrangements to cover their classes and duties.`)
+        `${who} will be away on ${leaveDates(l)} (${dayCount(l)}).\n\nPlease make the necessary arrangements to cover their classes and duties.`)
     }
   })())
   return back(c, '/admin/approvals#leave', 'ok', decision === 'approved'
-    ? `Leave approved for ${l.teacher_name}. Attendance marked ${ATT_CODE[l.kind]} and all staff notified.`
+    ? `Leave approved for ${l.teacher_name}. Attendance marked ${ATT_CODE[l.kind]}; the Principal and their section heads were notified.`
     : `Leave rejected for ${l.teacher_name}.`)
 })
 
@@ -285,11 +290,12 @@ app.post('/:id/revoke', requirePerm('leave.approve'), async (c) => {
   ])
   c.executionCtx.waitUntil((async () => {
     await tellApplicant(c.env, l, 'cancelled', null)
-    await broadcast(c.env, me.id,
+    await notifyUsers(c.env, [l.teacher_id], { title: `Leave cancelled: ${leaveDates(l)}`, url: '/leave', kind: 'leave' })
+    await broadcast(c.env, l, me.id,
       `Leave cancelled: ${l.teacher_name} · ${leaveDates(l)}`,
       `${l.teacher_name}'s leave for ${leaveDates(l)} has been cancelled. They are expected on duty as normal.`)
   })())
-  return back(c, '/leave', 'ok', `Leave cancelled for ${l.teacher_name}. Attendance entries removed and staff notified.`)
+  return back(c, '/leave', 'ok', `Leave cancelled for ${l.teacher_name}. Attendance entries removed.`)
 })
 
 export default app

@@ -121,8 +121,22 @@ export function leaveDates(l: Pick<LeaveRow, 'start_date' | 'end_date'>): string
 }
 
 /** "Who's away" list: approved leave overlapping a period. */
-export function AwayList(props: { rows: LeaveRow[]; today: string; empty: string }) {
+/** Approved leave. With names=false (ordinary staff) only counts are shown, not who. */
+export function AwayList(props: { rows: LeaveRow[]; today: string; empty: string; names?: boolean }) {
   if (!props.rows.length) return <Empty>{props.empty}</Empty>
+  if (props.names === false) {
+    const people = (rows: LeaveRow[]) => new Set(rows.map((l) => l.teacher_id)).size
+    const now = people(props.rows.filter((l) => l.start_date <= props.today && l.end_date >= props.today))
+    const all = people(props.rows)
+    const t = (n: number) => `${n} teacher${n === 1 ? '' : 's'}`
+    return (
+      <div class="away-count">
+        <div><span class="away-num">{now}</span><span class="muted small">on leave today</span></div>
+        <div><span class="away-num">{all}</span><span class="muted small">on leave in this period</span></div>
+        <p class="hint">{t(all)} on approved leave. Names are visible to the Principal and section heads.</p>
+      </div>
+    )
+  }
   return (
     <ul class="away-list">
       {props.rows.map((l) => {
@@ -190,6 +204,17 @@ export function SectionSelect(props: { sections: Section[]; value: string | null
 
 // ---------- profile form ----------
 
+/** Tadreeb ul Huffaz training checkbox (join form, onboarding, profile). */
+export function TadreebCheck(props: { checked: boolean }) {
+  return (
+    <label class="check span-2 tadreeb">
+      <input type="checkbox" name="tadreeb" value="1" checked={props.checked} />
+      <span><b>I have completed Tadreeb ul Huffaz training</b>
+        <span class="hint"> · Leave unticked if not yet. You can change this later in your Profile.</span></span>
+    </label>
+  )
+}
+
 export type ProfileMode = 'complete' | 'self' | 'admin'
 
 export function ProfileForm(props: { user: User; sections: Section[]; mode: ProfileMode; action: string; errors?: string[] }) {
@@ -206,9 +231,9 @@ export function ProfileForm(props: { user: User; sections: Section[]; mode: Prof
       <div class="span-2 photo-row">
         {u.photo_key ? <img class="avatar avatar-lg" src={`/photo/${u.id}?v=${encodeURIComponent(u.photo_key)}`} alt="" /> : <span class="avatar avatar-lg avatar-initials">?</span>}
         <label>
-          Photo {props.mode === 'complete' && !u.photo_key ? <span class="req">*</span> : null}
-          <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required={props.mode === 'complete' && !u.photo_key} />
-          <span class="hint">JPG / PNG / WebP. A clear passport-style photo — it is resized automatically.</span>
+          Photo <span class="hint">optional</span>
+          <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" />
+          <span class="hint">JPG / PNG / WebP. A clear passport-style photo — it is resized automatically. You can add it later.</span>
         </label>
       </div>
 
@@ -230,17 +255,18 @@ export function ProfileForm(props: { user: User; sections: Section[]; mode: Prof
         Email <span class="req">*</span>
         <input name="email" type="email" required maxlength={120} value={u.email ?? ''} />
       </label>
-      {lockCore ? (
-        <label>
-          Section(s) / Department
-          <input value={u.section_name ?? '—'} readonly disabled />
-        </label>
-      ) : (
+      {props.mode === 'admin' ? (
         <fieldset class="span-2 fieldset">
-          <legend>Section(s) / Department <span class="req">*</span> <span class="hint">tick every section you teach in</span></legend>
+          <input type="hidden" name="sections_present" value="1" />
+          <legend>Section(s) / Department <span class="hint">tick every section they teach in</span></legend>
           <SectionChecks sections={props.sections} selected={u.section_ids} />
         </fieldset>
-      )}
+      ) : props.mode === 'self' ? (
+        <label>
+          Section(s) / Department
+          <input value={u.section_name ?? 'Assigned by the Principal'} readonly disabled />
+        </label>
+      ) : null}
       <label>
         Date of Joining <span class="req">*</span>
         <input name="date_of_joining" type="date" required value={u.date_of_joining ?? ''} readonly={lockCore} />
@@ -257,6 +283,7 @@ export function ProfileForm(props: { user: User; sections: Section[]; mode: Prof
         Subjects Taught
         <input name="subjects" maxlength={200} value={u.subjects ?? ''} placeholder="e.g. Physics, Mathematics" />
       </label>
+      <TadreebCheck checked={!!u.tadreeb} />
       <label class="span-2">
         Address <span class="req">*</span>
         <textarea name="address" required rows={3} maxlength={500}>{u.address ?? ''}</textarea>

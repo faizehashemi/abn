@@ -89,14 +89,29 @@ npx wrangler deploy                                 # attaches the raajsoftware.
 
 The sub-path is controlled by `BASE_PATH` (`/abn`) and `APP_URL` in `wrangler.jsonc`. Static files live in `public/abn/`. To move the portal to a different path or its own subdomain, change those two values, rename that folder and update `routes`.
 
-## Face check-in (geofenced) & face sign-in
+## Check-in (geofenced)
 
-The punching machine was removed. Attendance comes from a **selfie check-in at school**, modelled on PMS HR:
+Teachers tap **Check in**. The button only unlocks within **50 m** of the school point (22.7126828, 75.850801); the server re-checks the GPS position, and fixes worse than ±150 m are refused. The first check-in of the day counts and marks the teacher **Present**. Change the point or radius under **School settings** (paste a Google Maps link or enter lat/lng). The **Check-ins** report shows time, distance and a map link.
 
-- **Geofence.** Check-in works only within **50 m** of the school point (22.7126828, 75.850801). The phone's GPS is checked in the page and again on the server; fixes worse than ±150 m are refused. Change the point or radius under **School settings** (paste a Google Maps link or enter lat/lng).
-- **Face.** face-api (`@vladmandic/face-api`, loaded from jsDelivr) runs in the phone, asks for a blink, and sends 128 face numbers along with the selfie. The first check-in registers the face. Later ones must match (distance ≤ 0.5, adjustable 0.35–0.65 in School settings). The Principal can **Reset face registration** on a teacher's page.
-- **Sign in with your face** from the login page. The server picks the one registered face that clearly matches. At school with location on, it also checks the teacher in. There are 10 failed tries per network, then a 10-minute lock. It can be turned off in School settings.
-- **Check-ins** report: time, selfie, face match, distance and map link. Selfies are kept for 90 days.
+## Notifications
+
+Every message lands in the person's **Notifications** inbox (menu badge + dashboard card) and pops up as a **browser notification** on each phone/computer where they allowed it (web push; `public/abn/sw.js`, `src/lib/webpush.ts`).
+
+- Until someone allows notifications, the portal asks again ("Remind me later" = in 3 hours), so several times a day. On iPhone, push needs the portal added to the Home Screen; the Android APK's WebView cannot show pop-ups (use Chrome).
+- **Send notification** (Principal, or anyone with *Send notifications*): to all staff, teachers, chosen sections or chosen people; optional **remind until read** (pops up again at 8:30, 11:30, 14:30, 17:30 IST for up to a week); see who has read it and pop it up again.
+- Sent automatically: announcements, leave requests (to approvers) and decisions (to the teacher; the teacher's section heads and the Principal are told who is away), merit/demerit requests and approvals, joining requests, Hafiz confirmations, monthly scorecards.
+- Keys: `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, `VAPID_PRIVATE_KEY` as a Worker secret (`node scripts/vapid-keys.mjs` makes a pair).
+
+## Achievements
+
+- **Huffaz**: a teacher records a student who became Hafiz under their supervision (name, ITS, date); the Principal (or anyone with *Approve Hafiz achievements*) confirms it. Confirmed ones appear on the school honour roll and the teacher's count.
+- **Monthly scorecard**: the Principal sets the items and their maximum (*Scorecard items*); scores are entered per month (*Enter scorecards*); each teacher sees their own card with the total.
+
+## Joining & profile
+
+Joining asks only for ITS, name and the **Tadreeb ul Huffaz training** tick box (changeable later in the Profile). Sections are assigned by the Principal when approving. The profile photo is optional.
+
+Leave applications are just dates and a reason (recorded as CL when approved). On the dashboard, ordinary staff see only how many teachers are on leave; the Principal and section heads see names.
 
 ## Timetable
 

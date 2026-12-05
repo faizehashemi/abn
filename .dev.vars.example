@@ -18,3 +18,4 @@ APP_URL=http://localhost:8787/abn
 # Option B: Resend HTTP API (https://resend.com)
 # RESEND_API_KEY=re_xxx
 # MAIL_FROM=portal@yourdomain.com
+VAPID_PRIVATE_KEY=

@@ -64,7 +64,7 @@ app.get('/profile/complete', async (c) => {
         <img src="/logo.jpg" alt="" />
         <div>
           <h1>Complete your profile</h1>
-          <p class="muted">These details are filled once. After this you are officially added to the portal.</p>
+          <p class="muted">These details are filled once. After this you are officially added to the portal. Your section is assigned by the Principal.</p>
         </div>
       </div>
       <ProfileForm user={user} sections={await listSections(c.env)} mode="complete" action="/profile/complete" />
@@ -92,6 +92,7 @@ export function pickText(body: FormBody) {
     if (typeof v === 'string') out[k] = v
   }
   if (body.section_ids !== undefined) out.section_ids = idList(body, 'section_ids')
+  out.tadreeb = one(body, 'tadreeb') === '1' ? 1 : 0
   return out
 }
 
@@ -133,9 +134,26 @@ app.get('/dashboard', async (c) => {
   const awayBoard = (
     <section class="card">
       <div class="card-head"><h2>On leave · next 7 days</h2><a href="/leave">Leave</a></div>
-      <AwayList rows={away} today={today} empty="Nobody is on approved leave this week." />
+      <AwayList rows={away} today={today} empty="Nobody is on approved leave this week." names={isManager(user) || headSectionIds(user).length > 0} />
     </section>
   )
+
+  const { results: unreadN } = await c.env.DB.prepare(
+    `SELECT n.id, n.title, n.body, n.created_at FROM notification_recipients r JOIN notifications n ON n.id = r.notification_id
+      WHERE r.user_id = ? AND r.read_at IS NULL ORDER BY n.created_at DESC LIMIT 4`,
+  ).bind(user.id).all<{ id: number; title: string; body: string; created_at: string }>()
+  const notifBoard = unreadN.length ? (
+    <section class="card">
+      <div class="card-head"><h2>New notifications</h2><a href="/notifications">All</a></div>
+      <ul class="notices">
+        {unreadN.map((n) => (
+          <li><a href={`/notifications/${n.id}/open`} class="notice-title">{n.title}</a>
+            {n.body ? <div class="notice-body clamp">{n.body}</div> : null}
+            <div class="muted small">{fmtDateTime(n.created_at, tz)}</div></li>
+        ))}
+      </ul>
+    </section>
+  ) : null
 
   const popup = unreadImportant.length ? (
     <dialog class="modal" id="announcement-modal" open>
@@ -206,6 +224,7 @@ app.get('/dashboard', async (c) => {
         {managePanel}
         <div class="grid-2">
           <div class="stack">
+            {notifBoard}
             {awayBoard}
             {headPanel}
             <section class="card">
@@ -234,7 +253,7 @@ app.get('/dashboard', async (c) => {
         <div class="flash flash-info">You are still using your default password. <a href="/settings">Change it in Settings</a>.</div>
       ) : null}
       {!checkin ? (
-        <div class="flash flash-info">You have not checked in today. <a href="/checkin">Self check-in</a> (at school, with a selfie).</div>
+        <div class="flash flash-info">You have not checked in today. <a href="/checkin">Check in</a> — one tap when you are at school.</div>
       ) : null}
       <PageHead title={`Salaam, ${user.full_name}`} sub={`${user.section_name ?? ''} · ${fmtDate(today)}`} />
       {managePanel}
@@ -245,6 +264,7 @@ app.get('/dashboard', async (c) => {
             <div class="card-head"><h2>My classes today</h2><a href="/timetable">Timetable</a></div>
             <TodayClasses rows={classes} />
           </section>
+          {notifBoard}
           {awayBoard}
           {headPanel}
           <section class="card">
@@ -432,7 +452,7 @@ app.get('/profile', async (c) => {
   if (!isTeacher(user)) return c.redirect('/settings', 303)
   return page(c, 'My Profile',
     <>
-      <PageHead title="My Profile" sub="Name, section and date of joining can only be changed by the Principal." />
+      <PageHead title="My Profile" sub="Name, section and date of joining can only be changed by the Principal. You can update your photo and Tadreeb ul Huffaz training here." />
       <ProfileForm user={user} sections={[]} mode="self" action="/profile" />
     </>,
   )
@@ -470,7 +490,7 @@ app.get('/settings', async (c) => {
         <section class="card narrow">
           <h2>Roles &amp; permissions</h2>
           <p class="muted small">Who can approve leave, approve merit/demerit, mark attendance and so on is set on the <a href="/admin/roles">Roles</a> page.
-            Section heads (Mas'ool) are set on the <a href="/admin/sections">Sections</a> page. Check-in location and face settings are in <a href="/admin/settings">School settings</a>.</p>
+            Section heads (Mas'ool) are set on the <a href="/admin/sections">Sections</a> page. The check-in location is in <a href="/admin/settings">School settings</a>.</p>
         </section>
       ) : null}
     </>,

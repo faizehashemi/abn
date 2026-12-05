@@ -14,6 +14,9 @@ export type Env = {
   SMTP_USER?: string
   SMTP_PASS?: string
   RESEND_API_KEY?: string
+  /** Web push (browser notifications): VAPID public key (var) and private key (secret), base64url. */
+  VAPID_PUBLIC_KEY?: string
+  VAPID_PRIVATE_KEY?: string
 }
 
 export type Role = 'coordinator' | 'head' | 'teacher'
@@ -42,9 +45,8 @@ export type User = {
   head_level: HeadLevel | null
   /** Sections this person heads (from section_heads). */
   head_section_ids: number[]
-  /** Registered face: JSON list of face descriptors (see lib/face.ts). */
-  face?: string | null
-  face_at?: string | null
+  /** Tadreeb ul Huffaz training done (self-declared at joining, editable in the profile). */
+  tadreeb: number
   // ---- loaded for the logged-in user (and getUserWithAccess) ----
   is_principal?: boolean
   perms?: Record<string, 'all' | 'sections'>

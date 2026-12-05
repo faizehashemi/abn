@@ -48,12 +48,14 @@ export async function saveProfile(env: Env, user: User, raw: FormBody, mode: Pro
     const doj = str(body.date_of_joining, 10)
     if (fullName.length < 3) errors.push('Full name is required.')
     if (!isISODate(doj)) errors.push('Enter a valid date of joining.')
-    sectionIds = await validSectionIds(env, idList(raw, 'section_ids'))
-    if (!sectionIds.length) errors.push('Choose at least one section / department.')
     Object.assign(fields, { full_name: fullName, date_of_joining: doj })
   }
+  // Tadreeb ul Huffaz training: a checkbox in every profile form.
+  fields.tadreeb = body.tadreeb === '1' ? 1 : 0
 
   if (mode === 'admin') {
+    // Sections are assigned by the Principal (approval / teacher page), not by the teacher.
+    if (raw.section_ids !== undefined || raw.sections_present !== undefined) sectionIds = await validSectionIds(env, idList(raw, 'section_ids'))
     const its = str(body.its, 20)
     if (!ITS_RE.test(its)) errors.push('ITS number must be exactly 8 digits.')
     else if (its !== user.its) {
@@ -68,8 +70,6 @@ export async function saveProfile(env: Env, user: User, raw: FormBody, mode: Pro
   if (hasPhoto) {
     if (!PHOTO_TYPES[photo.type]) errors.push('Photo must be a JPG, PNG or WebP image.')
     else if (photo.size > MAX_PHOTO) errors.push('Photo must be 1 MB or smaller.')
-  } else if (mode === 'complete' && !user.photo_key) {
-    errors.push('Please upload your photo.')
   }
 
   if (errors.length) return errors

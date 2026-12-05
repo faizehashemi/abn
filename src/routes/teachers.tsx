@@ -4,6 +4,7 @@ import { page, PageHead, Avatar, Empty, StatusPill } from '../views/layout'
 import { AttendanceCalendar, AttendanceSummary, PointsTable, ProfileForm, ScoreCards, SectionChecks } from '../views/components'
 import { canGivePoints, canViewTeacher, getUserById, isTeacher } from '../lib/auth'
 import { can, covers, headSectionIds } from '../lib/permissions'
+import { notifyUsers, usersWithPermission } from '../lib/notifications'
 import { attendanceCounts, listSections, scoreboard, teacherTotals } from '../lib/queries'
 import { back, currentMonth, fmtDate, isISODate, isMonth, monthBounds, str, todayISO } from '../lib/util'
 import { notifyPointsApproved } from './admin'
@@ -129,7 +130,7 @@ app.get('/teachers/:id', async (c) => {
         <div class="grow">
           <h1>{t.full_name}</h1>
           <p class="muted">ITS {t.its} · {isTeacher(t) ? 'Teacher' : 'Administration'} · {t.section_name ?? 'No section'} · <StatusPill status={t.status} />
-            {t.face ? <span class="pill pill-approved">face registered</span> : null}</p>
+            {t.tadreeb ? <span class="pill pill-approved">Tadreeb ul Huffaz ✓</span> : <span class="pill pill-pending">Tadreeb ul Huffaz: not yet</span>}</p>
           {heads.length ? <p class="heads-line">Heads: {heads.map((h) => `${h.name} (${h.title ?? 'Section Head'})`).join(' · ')}</p> : null}
           <div class="kv-grid">
             <div><span>Phone</span>{t.phone ? <a href={`tel:${t.phone}`}>{t.phone}</a> : '—'}</div>
@@ -223,11 +224,6 @@ app.get('/teachers/:id', async (c) => {
               <form method="post" action={`/admin/teachers/${t.id}/reset-password`} data-confirm={`Reset ${t.full_name}'s password to their first name?`}>
                 <button class="btn btn-sm">Reset password to default</button>
               </form>
-              {t.face ? (
-                <form method="post" action={`/admin/teachers/${t.id}/reset-face`} data-confirm={`Clear ${t.full_name}'s registered face? They will register again at their next check-in.`}>
-                  <button class="btn btn-sm">Reset face registration</button>
-                </form>
-              ) : null}
             </div>
           ) : null}
         </section>
@@ -270,6 +266,10 @@ app.post('/teachers/:id/points', async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO points (teacher_id, kind, points, reason, event_date, status, requested_by) VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
   ).bind(target.id, kind, points, reason, date, viewer.id).run()
+  c.executionCtx.waitUntil((async () => {
+    const to = (await usersWithPermission(c.env, 'points.approve', target.section_ids)).filter((id) => id !== viewer.id)
+    await notifyUsers(c.env, to, { title: `${kind === 'merit' ? 'Merit' : 'Demerit'} request: ${target.full_name}`, body: `${viewer.full_name} wants to give ${kind === 'merit' ? '+' : '−'}${points} ${kind} for: ${reason}`, url: '/admin/approvals#points', kind: 'points' })
+  })())
   return back(c, url, 'ok', `Request sent for approval: ${kind === 'merit' ? '+' : '−'}${points} ${kind} for ${target.full_name}.`)
 })
 
