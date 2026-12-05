@@ -445,6 +445,10 @@ r = await other.get('/achievements/huffaz')
 ok(r.text.includes('Abdullah E2E') && r.text.includes('M Qasim Test'), 'confirmed Hafiz on the honour roll')
 r = await t2.get('/achievements')
 ok(r.text.includes('🏅 1') && r.text.includes('confirmed'), 'teacher\'s Huffaz count')
+r = await t2.get('/dashboard')
+ok(r.text.includes('ach-board') && r.text.includes('🏅 1') && r.text.includes('Abdullah E2E') && r.text.includes('13<small class="muted"> / 15'), 'dashboard shows achievements: Huffaz and latest scorecard')
+r = await admin.get('/dashboard')
+ok(r.text.includes('ach-board') && r.text.includes('Huffaz in school'), 'Principal dashboard shows school achievements')
 
 // 9. CSRF guard
 r = await fetch(BASE + P + '/login', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'its=1&password=1', redirect: 'manual' })

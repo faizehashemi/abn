@@ -448,3 +448,10 @@ td.num, th.num { text-align: right; }
 .remind-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .remind-row select { width: auto; }
 .btn-checkin:not(:disabled) { background: var(--merit); border-color: var(--merit); color: #fff; box-shadow: 0 6px 18px rgba(31,122,77,.25); }
+.ach-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.ach-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--cream); color: inherit; text-decoration: none; }
+.ach-stat:hover { border-color: var(--gold); }
+.ach-num { font-family: "Cormorant Garamond", Georgia, serif; font-size: 26px; font-weight: 700; color: var(--navy); line-height: 1.1; }
+.ach-num small { font-size: 15px; }
+.ach-alert { background: var(--gold-soft); border-color: var(--gold); }
+.ach-num, .away-num, .hafiz-count { font-family: Inter, system-ui, sans-serif; font-variant-numeric: lining-nums tabular-nums; font-weight: 700; font-size: 24px; }
