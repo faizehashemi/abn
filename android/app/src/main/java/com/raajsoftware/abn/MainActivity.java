@@ -7,6 +7,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.webkit.CookieManager;
@@ -20,13 +22,15 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * ABN Portal — a full-screen shell around https://raajsoftware.com/abn/.
+ * ABN Portal — a shell around https://raajsoftware.com/abn/ (below the status bar, not full screen).
  * Everything you see is the web portal; the app only adds what a browser tab would
  * otherwise provide: camera / location permission for selfie check-in, file picking,
  * downloads, the back button and opening external links in their own apps.
@@ -47,7 +51,22 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         web = new WebView(this);
-        setContentView(web);
+        // Not full screen: the page sits below the status bar and above the navigation bar /
+        // keyboard, so the portal's top bar (and its title link) stays visible and tappable.
+        // Android 15+ draws apps edge-to-edge by default; the padding below undoes that.
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF1D2B4A);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+        setContentView(root);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

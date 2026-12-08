@@ -1,9 +1,9 @@
 # ABN Portal — Android app
 
-A thin shell: one full-screen WebView showing https://raajsoftware.com/abn/. There are no native
+A thin shell: one WebView (below the status bar, not full screen) showing https://raajsoftware.com/abn/. There are no native
 screens or menus; the app only provides what a browser tab would otherwise provide:
 
-- camera and location permission for **Self check-in** (selfie after punching on the X990),
+- location permission for **Check in** (one tap inside the school geofence),
 - file picking (profile photo), downloads (CSV exports), the back button,
 - external links (WhatsApp, maps, email, phone) open in their own apps,
 - a simple "No connection — Try again" page when offline.

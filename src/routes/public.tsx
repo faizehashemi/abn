@@ -38,7 +38,7 @@ app.get('/app', (c) => barePage(c, 'Get the app',
   <AuthCard>
     <h2 class="auth-title">ABN Portal for Android</h2>
     <p class="center muted">The same portal, opening full-screen like an app — for checking in at school with one tap and getting notifications.</p>
-    <a class="btn btn-primary btn-block" href="/app/abn-portal.apk" download>Download for Android</a>
+    <a class="btn btn-primary btn-block" href="/app/abn-portal.apk?v=1.1" download="abn-portal.apk">Download for Android</a>
     <ol class="steps-list" style="margin-top:16px">
       <li>Tap <b>Download for Android</b> and open the downloaded file.</li>
       <li>If asked, allow your browser to <b>install unknown apps</b>, then tap <b>Install</b>.</li>

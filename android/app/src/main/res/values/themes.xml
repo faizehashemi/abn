@@ -5,5 +5,8 @@
         <item name="android:statusBarColor">#1D2B4A</item>
         <item name="android:navigationBarColor">#1D2B4A</item>
         <item name="android:windowBackground">@color/splash</item>
+        <!-- Keep the status bar: no full-screen, no drawing behind it. -->
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>
