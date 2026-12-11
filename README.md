@@ -102,10 +102,17 @@ Every message lands in the person's **Notifications** inbox (menu badge + dashbo
 - Sent automatically: announcements, leave requests (to approvers) and decisions (to the teacher; the teacher's section heads and the Principal are told who is away), merit/demerit requests and approvals, joining requests, Hafiz confirmations, monthly scorecards.
 - Keys: `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, `VAPID_PRIVATE_KEY` as a Worker secret (`node scripts/vapid-keys.mjs` makes a pair).
 
-## Achievements
+## Taqdeem & Achievements
 
-- **Huffaz**: a teacher records a student who became Hafiz under their supervision (name, ITS, date); the Principal (or anyone with *Approve Hafiz achievements*) confirms it. Confirmed ones appear on the school honour roll and the teacher's count.
-- **Monthly scorecard**: the Principal sets the items and their maximum (*Scorecard items*); scores are entered per month (*Enter scorecards*); each teacher sees their own card with the total.
+**Milestones:** Surah al-Balad, Surah al-Inshiqaq, Marhala Ula, Saniya, Salesa, Rabea, Khamesa, Sadesa, Sabea, and Hifz (Huffaz).
+
+- **Taqdeem** (`/taqdeem`): when a student has memorised a milestone, the teacher notes the student and the date. Taqdeem with the Principal is scheduled **20 days later** (today if that is already past).
+- The Principal (or anyone given *Take Taqdeem*, optionally for their own sections) sees the schedule (overdue / today / upcoming) and can:
+  - **✓ Taqdeem done**: the milestone becomes an achievement.
+  - **Replan**: move it to another date.
+  - **Reattempt**: remarks plus the date of the next Taqdeem.
+- Every step is kept in the Taqdeem's history. Teachers are notified of each decision, and the morning cron reminds everyone of the day's Taqdeem.
+- **Achievements** (dashboard and `/achievements`): a gold star per milestone with the number cleared in the chosen range (all time, this year, this month, last 30 days or custom dates), plus the latest achievements ("Marhala Ula cleared by {student} under the guidance of {teacher}"). Tap a star to list that milestone.
 
 ## Joining & profile
 

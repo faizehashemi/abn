@@ -11,6 +11,7 @@ import rolesRoutes from './routes/roles'
 import timetableRoutes from './routes/timetable'
 import notificationRoutes, { notifyAdmin } from './routes/notifications'
 import achievementRoutes from './routes/achievements'
+import taqdeemRoutes, { taqdeemMorning } from './routes/taqdeem'
 import { sendReminders } from './lib/notifications'
 import leaveRoutes from './routes/leave'
 import checkinRoutes, { checkinsReport } from './routes/checkin'
@@ -38,6 +39,7 @@ app.route('/leave', leaveRoutes)
 app.route('/timetable', timetableRoutes)
 app.route('/notifications', notificationRoutes)
 app.route('/achievements', achievementRoutes)
+app.route('/taqdeem', taqdeemRoutes)
 
 app.notFound((c) => (c.get('user')
   ? page(c, 'Not found', <><PageHead title="Page not found" /><p><a href="/dashboard">Back to dashboard</a></p></>, 404)
@@ -99,7 +101,10 @@ export default {
   fetch: handle,
   async scheduled(event: ScheduledEvent, env: AppEnv['Bindings']) {
     // Daytime runs: pop "remind until read" notifications up again.
-    if (event.cron !== '30 20 * * *') return void (await sendReminders(env))
+    if (event.cron !== '30 20 * * *') {
+      if (new Date(event.scheduledTime).getUTCHours() === 3) await taqdeemMorning(env) // 08:30 IST
+      return void (await sendReminders(env))
+    }
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Math.floor(Date.now() / 1000)),
       // Selfies are kept 90 days; the check-in record itself stays.

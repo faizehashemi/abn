@@ -6,6 +6,8 @@ import { approvedLeaveBetween, attendanceCounts, getSetting, listSections, parse
 import { canViewTeacher, getUserById, attendanceScope, isTeacher } from '../lib/auth'
 import { can, headSectionIds, isManager, scopeOf } from '../lib/permissions'
 import { TodayClasses, todayClasses } from './timetable'
+import { AchievementList, StarsBoard } from '../views/stars'
+import { latestAchievements, milestoneCounts, parseRange } from '../lib/taqdeem'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
 import { addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
@@ -216,51 +218,15 @@ app.get('/dashboard', async (c) => {
 
   const classes = teacher ? await todayClasses(c.env, user.id, today) : []
 
-  // Achievements: Huffaz (own + school) and the latest monthly scorecard.
-  const pendingScope = scopeOf(user, 'achievements.approve')
-  const [ach, recentHuffaz, card] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT (SELECT COUNT(*) FROM hafiz_records WHERE status = 'approved') AS school,
-              (SELECT COUNT(*) FROM hafiz_records WHERE status = 'approved' AND substr(completed_on, 1, 4) = ?2) AS year,
-              (SELECT COUNT(*) FROM hafiz_records WHERE status = 'approved' AND teacher_id = ?1) AS mine,
-              (SELECT COUNT(*) FROM hafiz_records WHERE status = 'pending' AND teacher_id = ?1) AS mine_pending,
-              (SELECT COUNT(*) FROM hafiz_records WHERE status = 'pending') AS pending`,
-    ).bind(user.id, today.slice(0, 4)).first<{ school: number; year: number; mine: number; mine_pending: number; pending: number }>(),
-    c.env.DB.prepare(
-      `SELECT h.student_name, h.completed_on, u.full_name AS teacher_name FROM hafiz_records h JOIN users u ON u.id = h.teacher_id
-        WHERE h.status = 'approved' ORDER BY h.completed_on DESC, h.id DESC LIMIT 3`,
-    ).all<{ student_name: string; completed_on: string; teacher_name: string }>(),
-    teacher ? c.env.DB.prepare(
-      `SELECT s.month, SUM(s.points) AS total, (SELECT SUM(max_points) FROM score_items WHERE active = 1) AS max
-         FROM scores s WHERE s.teacher_id = ? GROUP BY s.month ORDER BY s.month DESC LIMIT 1`,
-    ).bind(user.id).first<{ month: string; total: number; max: number | null }>() : Promise.resolve(null),
-  ])
+  // Achievements: cleared Taqdeem per milestone (gold stars) for the chosen range + the latest five.
+  const range = parseRange({ range: c.req.query('range'), from: c.req.query('from'), to: c.req.query('to') }, today)
+  const [counts, latest] = await Promise.all([milestoneCounts(c.env, range), latestAchievements(c.env, range, 5)])
+  const keep = `range=${range.key}${range.key === 'custom' ? `&from=${range.from ?? ''}&to=${range.to ?? ''}` : ''}`
+  const starsBoard = <StarsBoard counts={counts} range={range} base="/dashboard" starHref={(k) => `/achievements?${keep}&milestone=${k}#list`} />
   const achBoard = (
-    <section class="card ach-board">
-      <div class="card-head"><h2>Achievements</h2><a href={teacher ? '/achievements' : '/achievements/huffaz'}>{teacher ? 'My achievements' : 'Huffaz'}</a></div>
-      <div class="ach-stats">
-        {teacher ? (
-          <a class="ach-stat" href="/achievements"><span class="ach-num">🏅 {ach?.mine ?? 0}</span><span class="muted small">Huffaz under you{ach?.mine_pending ? ` · ${ach.mine_pending} awaiting` : ''}</span></a>
-        ) : null}
-        {teacher ? (
-          <a class="ach-stat" href={card ? `/achievements?month=${card.month}` : '/achievements'}>
-            <span class="ach-num">{card ? <>{Math.round(card.total * 10) / 10}<small class="muted"> / {card.max ?? '—'}</small></> : '—'}</span>
-            <span class="muted small">{card ? `Scorecard · ${fmtMonth(card.month)}` : 'Scorecard · not scored yet'}</span>
-          </a>
-        ) : null}
-        <a class="ach-stat" href="/achievements/huffaz"><span class="ach-num">{ach?.school ?? 0}</span><span class="muted small">Huffaz in school · {ach?.year ?? 0} this year</span></a>
-        {pendingScope && ach?.pending ? (
-          <a class="ach-stat ach-alert" href="/achievements/huffaz"><span class="ach-num">{ach.pending}</span><span class="muted small">to confirm</span></a>
-        ) : null}
-      </div>
-      {recentHuffaz.results.length ? (
-        <ul class="away-list">
-          {recentHuffaz.results.map((h) => (
-            <li><span class="hafiz-badge">🏅</span><div class="grow"><b>{h.student_name}</b><div class="muted small">Hafiz {fmtDate(h.completed_on)} · under {h.teacher_name}</div></div></li>
-          ))}
-        </ul>
-      ) : <p class="muted small">No Huffaz recorded yet.{teacher ? <> <a href="/achievements">Add a student who became Hafiz</a>.</> : null}</p>}
-      {can(user, 'achievements.score') ? <a class="btn btn-sm" href="/achievements/scores">Enter monthly scorecards</a> : null}
+    <section class="card">
+      <div class="card-head"><h2>Latest achievements</h2><a href={`/achievements?${keep}`}>All</a></div>
+      <AchievementList rows={latest} />
     </section>
   )
 
@@ -270,7 +236,8 @@ app.get('/dashboard', async (c) => {
       <>
         <PageHead title={`Salaam, ${user.full_name}`} sub={fmtDate(today)} />
         {managePanel}
-        <div class="grid-2">
+        {starsBoard}
+      <div class="grid-2">
           <div class="stack">
             {notifBoard}
             {awayBoard}
@@ -306,6 +273,7 @@ app.get('/dashboard', async (c) => {
       <PageHead title={`Salaam, ${user.full_name}`} sub={`${user.section_name ?? ''} · ${fmtDate(today)}`} />
       {managePanel}
       <ScoreCards {...totals} rank={me?.rank ?? null} of={board.length} />
+      {starsBoard}
       <div class="grid-2">
         <div class="stack">
           <section class="card">

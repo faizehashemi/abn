@@ -24,7 +24,7 @@ function navFor(user: User, pending: number, unread: number): NavItem[] {
   if (attendanceViewScope(user) != null) items.push({ href: '/attendance/checkins', label: 'Check-ins' })
   items.push({ href: '/timetable', label: 'Timetable' })
   items.push({ href: '/leave', label: 'Leave' })
-  items.push({ href: '/achievements', label: 'Achievements' })
+  items.push({ href: '/taqdeem', label: 'Taqdeem' }, { href: '/achievements', label: 'Achievements' })
   items.push({ href: '/leaderboard', label: 'Leaderboard' })
   if (teacher) items.push({ href: '/my/points', label: 'My Points' }, { href: '/my/attendance', label: 'My Attendance' })
   items.push({ href: can(user, 'announcements.post') ? '/admin/announcements' : '/announcements', label: 'Announcements' })

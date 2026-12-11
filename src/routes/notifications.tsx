@@ -115,7 +115,7 @@ notifyAdmin.use('*', requirePerm('notifications.send'))
 
 const LINKS = [
   ['', 'Notifications inbox'], ['/dashboard', 'Dashboard'], ['/announcements', 'Announcements'], ['/checkin', 'Check in'],
-  ['/leave', 'Leave'], ['/timetable', 'Timetable'], ['/achievements', 'Achievements'], ['/my/points', 'My Points'],
+  ['/leave', 'Leave'], ['/timetable', 'Timetable'], ['/achievements', 'Achievements'], ['/taqdeem', 'Taqdeem'], ['/my/points', 'My Points'],
   ['/profile', 'Profile'], ['/leaderboard', 'Leaderboard'],
 ]
 
