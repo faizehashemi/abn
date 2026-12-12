@@ -102,7 +102,7 @@ Every message lands in the person's **Notifications** inbox (menu badge + dashbo
 - Sent automatically: announcements, leave requests (to approvers) and decisions (to the teacher; the teacher's section heads and the Principal are told who is away), merit/demerit requests and approvals, joining requests, Hafiz confirmations, monthly scorecards.
 - Keys: `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, `VAPID_PRIVATE_KEY` as a Worker secret (`node scripts/vapid-keys.mjs` makes a pair).
 
-## Taqdeem & Achievements
+## Taqdeem and Achievements (separate modules, separate pages)
 
 **Milestones:** Surah al-Balad, Surah al-Inshiqaq, Marhala Ula, Saniya, Salesa, Rabea, Khamesa, Sadesa, Sabea, and Hifz (Huffaz).
 
@@ -152,8 +152,10 @@ src/routes/attendance.tsx    mark/edit, CSV upload, monthly report, CSV export
 src/routes/checkin.tsx       geofenced face check-in + check-ins report
 src/routes/roles.tsx         roles & permissions
 src/routes/timetable.tsx     periods, weekly timetables, cover needed
+src/routes/taqdeem.tsx       Taqdeem: note → scheduled 20 days later → done / replan / reattempt (lib/taqdeem.ts)
+src/routes/achievements.tsx  Achievements: gold stars per milestone + list (lib/achievements.ts, views/stars.tsx)
+src/lib/milestones.ts        the Tahfeez milestones shared by both
 src/lib/permissions.ts       permission list and scope checks
-src/lib/face.ts              face matching (server side)
 public/abn/face.js           face scanning in the browser
 public/                      logo, CSS, small JS enhancements
 scripts/                     create-admin, seed-demo, e2e smoke test

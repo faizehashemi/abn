@@ -12,7 +12,7 @@ export type NotifyInput = {
   body?: string
   /** Portal path opened when the notification is clicked, e.g. "/leave". */
   url?: string
-  kind?: 'message' | 'announcement' | 'leave' | 'points' | 'achievement' | 'joining' | 'system'
+  kind?: 'message' | 'announcement' | 'leave' | 'points' | 'achievement' | 'taqdeem' | 'joining' | 'system'
   audience?: string
   remind?: boolean
   remindDays?: number

@@ -7,7 +7,7 @@ import { canViewTeacher, getUserById, attendanceScope, isTeacher } from '../lib/
 import { can, headSectionIds, isManager, scopeOf } from '../lib/permissions'
 import { TodayClasses, todayClasses } from './timetable'
 import { AchievementList, StarsBoard } from '../views/stars'
-import { latestAchievements, milestoneCounts, parseRange } from '../lib/taqdeem'
+import { latestAchievements, milestoneCounts, parseRange } from '../lib/achievements'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
 import { addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
@@ -218,7 +218,7 @@ app.get('/dashboard', async (c) => {
 
   const classes = teacher ? await todayClasses(c.env, user.id, today) : []
 
-  // Achievements: cleared Taqdeem per milestone (gold stars) for the chosen range + the latest five.
+  // Achievements: gold stars per milestone for the chosen range + the latest five.
   const range = parseRange({ range: c.req.query('range'), from: c.req.query('from'), to: c.req.query('to') }, today)
   const [counts, latest] = await Promise.all([milestoneCounts(c.env, range), latestAchievements(c.env, range, 5)])
   const keep = `range=${range.key}${range.key === 'custom' ? `&from=${range.from ?? ''}&to=${range.to ?? ''}` : ''}`

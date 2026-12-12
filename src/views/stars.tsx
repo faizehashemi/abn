@@ -1,5 +1,6 @@
 import type { Child } from 'hono/jsx'
-import { MILESTONES, achievementSentence, type Achievement, type Range } from '../lib/taqdeem'
+import { MILESTONES } from '../lib/milestones'
+import { achievementSentence, type Achievement, type Range } from '../lib/achievements'
 import { fmtDate } from '../lib/util'
 
 // The achievements board: one gold eight-pointed star per milestone with its count,

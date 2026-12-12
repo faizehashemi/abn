@@ -467,6 +467,13 @@ ok(r.text.includes('stars-board') && r.text.includes('Huffaz') && r.text.include
 ok((dashList.match(/<li>/g) ?? []).length <= 5, 'at most 5 latest achievements on the dashboard')
 r = await other.get('/dashboard?range=month')
 ok(r.text.includes('This month') && r.text.includes('class="active">This month'), 'dashboard range picker')
+r = await admin.get('/taqdeem')
+const tqMain = r.text.split('<main')[1] ?? ''
+ok(!tqMain.includes('stars-board') && !tqMain.includes('href="/abn/achievements"') && !tqMain.includes('href="/achievements"') && !/Achievements?</.test(tqMain.replace(/<nav[\s\S]*?<\/nav>/, '')), 'Taqdeem page shows only Taqdeem')
+r = await admin.get('/achievements')
+const achMain = r.text.split('<main')[1] ?? ''
+ok(!/taqdeem/i.test(achMain), 'Achievements page shows only achievements')
+ok(/href="[^"]*\/taqdeem"[^>]*>Taqdeem/.test(r.text) && /href="[^"]*\/achievements"[^>]*>Achievements/.test(r.text), 'Taqdeem and Achievements are separate menu items')
 r = await other.get('/achievements/scores')
 ok(r.status === 404, 'monthly scorecard removed')
 r = await head.post(`/taqdeem/${A1}/done`, {})
