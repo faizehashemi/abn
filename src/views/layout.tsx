@@ -6,13 +6,14 @@ import { takeFlash, todayISO, type Flash } from '../lib/util'
 import { pendingCounts } from '../lib/queries'
 import { unreadCount } from '../lib/notifications'
 import { taqdeemDueCount } from '../lib/taqdeem'
+import { achievementsPendingCount } from '../lib/achievements'
 import { attendanceScope, attendanceViewScope, isTeacher, roleLabel } from '../lib/auth'
 import { can, headSectionIds, scopeOf } from '../lib/permissions'
 import { nameWords } from '../lib/crypto'
 
 type NavItem = { href: string; label: string; badge?: number }
 
-function navFor(user: User, pending: number, unread: number, taqdeemDue: number): NavItem[] {
+function navFor(user: User, pending: number, unread: number, taqdeemDue: number, achPending: number): NavItem[] {
   const teacher = isTeacher(user)
   const items: NavItem[] = [{ href: '/dashboard', label: 'Dashboard' }]
   if (teacher) items.push({ href: '/checkin', label: 'Check in' })
@@ -26,7 +27,7 @@ function navFor(user: User, pending: number, unread: number, taqdeemDue: number)
   items.push({ href: '/timetable', label: 'Timetable' })
   items.push({ href: '/taqdeem', label: 'Taqdeem', badge: taqdeemDue })
   items.push({ href: '/leave', label: 'Leave' })
-  items.push({ href: '/achievements', label: 'Achievements' })
+  items.push({ href: '/achievements', label: 'Achievements', badge: achPending })
   items.push({ href: '/leaderboard', label: 'Leaderboard' })
   if (teacher) items.push({ href: '/my/points', label: 'My Points' }, { href: '/my/attendance', label: 'My Attendance' })
   items.push({ href: can(user, 'announcements.post') ? '/admin/announcements' : '/announcements', label: 'Announcements' })
@@ -128,14 +129,15 @@ export async function page(c: Context<AppEnv>, title: string, body: Child, statu
   }
   const unread = user ? await unreadCount(c.env, user.id) : 0
   // Taqdeem badge: due today or overdue — all in scope for the Principal side, own students for a teacher.
-  let taqdeemDue = 0
+  let taqdeemDue = 0, achPending = 0
   if (user) {
     const today = todayISO(c.env.TIMEZONE)
+    achPending = await achievementsPendingCount(c.env, user)
     taqdeemDue = can(user, 'taqdeem.conduct') ? await taqdeemDueCount(c.env, today) : isTeacher(user) ? await taqdeemDueCount(c.env, today, user.id) : 0
   }
   const flash = takeFlash(c)
   return c.html(
-    <Shell title={title} user={user} nav={user ? navFor(user, pending, unread, taqdeemDue) : undefined} path={c.req.path} flash={flash} vapid={c.env.VAPID_PUBLIC_KEY}>
+    <Shell title={title} user={user} nav={user ? navFor(user, pending, unread, taqdeemDue, achPending) : undefined} path={c.req.path} flash={flash} vapid={c.env.VAPID_PUBLIC_KEY}>
       {body}
     </Shell>,
     status,

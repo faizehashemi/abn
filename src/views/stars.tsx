@@ -1,5 +1,5 @@
 import type { Child } from 'hono/jsx'
-import { MILESTONES } from '../lib/milestones'
+import { MILESTONES, milestoneLabel } from '../lib/milestones'
 import { achievementSentence, type Achievement, type Range } from '../lib/achievements'
 import { fmtDate } from '../lib/util'
 
@@ -64,7 +64,7 @@ export function StarsBoard(props: { counts: Record<string, number>; range: Range
   )
 }
 
-export function AchievementList(props: { rows: Achievement[]; empty?: string }) {
+export function AchievementList(props: { rows: Achievement[]; empty?: string; deleteUrl?: (a: Achievement) => string }) {
   if (!props.rows.length) return <div class="empty">{props.empty ?? 'No achievements in this period yet.'}</div>
   return (
     <ul class="ach-list">
@@ -73,10 +73,33 @@ export function AchievementList(props: { rows: Achievement[]; empty?: string }) 
           <span class={`ach-dot${a.milestone === 'hafiz' ? ' ach-dot-gold' : ''}`}>★</span>
           <div class="grow">
             <div>{achievementSentence(a)}</div>
-            <div class="muted small">{fmtDate(a.passed_on)}{a.section_name ? ` · ${a.section_name}` : ''}</div>
+            <div class="muted small">{fmtDate(a.achieved_on)}{a.section_name ? ` · ${a.section_name}` : ''}</div>
           </div>
+          {props.deleteUrl ? (
+            <form method="post" action={props.deleteUrl(a)} data-confirm={`Delete this achievement? ${achievementSentence(a)}. It will no longer count.`}>
+              <button class="btn btn-sm linklike point-delete-btn">Delete</button>
+            </form>
+          ) : null}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** The three latest achievements as cards: student, stage, teacher. Newer ones push older ones out. */
+export function LatestThree(props: { rows: Achievement[]; href: string }) {
+  if (!props.rows.length) return <div class="empty">No achievements yet in this period.</div>
+  return (
+    <div class="latest3">
+      {props.rows.slice(0, 3).map((a, i) => (
+        <a class={`latest3-card${i === 0 ? ' latest3-new' : ''}`} href={props.href}>
+          <span class="latest3-star">★</span>
+          <span class="latest3-stage">{milestoneLabel(a.milestone)}</span>
+          <b class="latest3-student">{a.student_name}</b>
+          <span class="latest3-teacher">under the guidance of <b>{a.teacher_name}</b></span>
+          <span class="latest3-date">{fmtDate(a.achieved_on)}</span>
+        </a>
+      ))}
+    </div>
   )
 }

@@ -28,6 +28,8 @@ export const PERMISSIONS = [
   { key: 'timetable.view', group: 'Timetable', label: "View other teachers' timetables", scoped: true },
   { key: 'timetable.manage', group: 'Timetable', label: "Edit teachers' timetables", scoped: true },
   { key: 'periods.manage', group: 'Timetable', label: 'Edit the period bell schedule', scoped: false },
+  { key: 'achievements.submit', group: 'Achievements', label: 'Submit achievements (external assessments) for approval', scoped: true },
+  { key: 'achievements.approve', group: 'Achievements', label: 'Approve, reject or delete achievements', scoped: true },
   { key: 'taqdeem.conduct', group: 'Taqdeem', label: 'Take Taqdeem: mark done, replan, or ask for a reattempt', scoped: true },
   { key: 'notifications.send', group: 'Communication', label: 'Send notifications (browser pop-ups) to staff', scoped: false },
   { key: 'announcements.post', group: 'Communication', label: 'Post and delete announcements', scoped: false },

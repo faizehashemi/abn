@@ -513,3 +513,19 @@ a.star:hover { transform: scale(1.05); }
 .tabs-inline { margin: 0; border: 0; }
 .tq-actions details[open] { flex-basis: 100%; }
 .point-delete { margin-left: 4px; } .point-delete .linklike { color: var(--demerit); font-size: 12.5px; }
+
+/* latest three achievements */
+.latest3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .latest3 { grid-template-columns: 1fr; } }
+.latest3-card { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 14px 16px 14px 52px; border-radius: 12px; text-decoration: none; color: var(--ink);
+  background: linear-gradient(135deg, #fffaf0, #f7ecd0); border: 1px solid #e6cf8f; transition: transform .15s; }
+.latest3-card:hover { transform: translateY(-2px); }
+.latest3-new { box-shadow: 0 0 0 2px #e2b93b inset; }
+.latest3-star { position: absolute; left: 14px; top: 12px; font-size: 26px; color: #d4a017; text-shadow: 0 0 6px rgba(226,185,59,.5); }
+.latest3-stage { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: #8a6a12; }
+.latest3-student { font-family: "Cormorant Garamond", Georgia, serif; font-size: 22px; color: var(--navy); line-height: 1.15; }
+.latest3-teacher { font-size: 13px; color: var(--muted); }
+.latest3-teacher b { color: var(--ink); font-weight: 600; }
+.latest3-date { font-size: 12px; color: var(--muted); }
+.ach-submit summary { cursor: pointer; }
+.point-delete-btn { color: var(--demerit); font-size: 12.5px; }

@@ -6,7 +6,7 @@ import { approvedLeaveBetween, attendanceCounts, getSetting, listSections, parse
 import { canViewTeacher, getUserById, attendanceScope, isTeacher } from '../lib/auth'
 import { can, headSectionIds, isManager, scopeOf } from '../lib/permissions'
 import { TodayClasses, todayClasses } from './timetable'
-import { AchievementList, StarsBoard } from '../views/stars'
+import { LatestThree, StarsBoard } from '../views/stars'
 import { latestAchievements, milestoneCounts, parseRange } from '../lib/achievements'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
@@ -218,16 +218,18 @@ app.get('/dashboard', async (c) => {
 
   const classes = teacher ? await todayClasses(c.env, user.id, today) : []
 
-  // Achievements: gold stars per milestone for the chosen range + the latest five.
+  // Achievements: gold stars per milestone for the chosen range + the latest three as cards.
   const range = parseRange({ range: c.req.query('range'), from: c.req.query('from'), to: c.req.query('to') }, today)
-  const [counts, latest] = await Promise.all([milestoneCounts(c.env, range), latestAchievements(c.env, range, 5)])
+  const [counts, latest] = await Promise.all([milestoneCounts(c.env, range), latestAchievements(c.env, range, 3)])
   const keep = `range=${range.key}${range.key === 'custom' ? `&from=${range.from ?? ''}&to=${range.to ?? ''}` : ''}`
-  const starsBoard = <StarsBoard counts={counts} range={range} base="/dashboard" starHref={(k) => `/achievements?${keep}&milestone=${k}#list`} />
-  const achBoard = (
-    <section class="card">
-      <div class="card-head"><h2>Latest achievements</h2><a href={`/achievements?${keep}`}>All</a></div>
-      <AchievementList rows={latest} />
-    </section>
+  const starsBoard = (
+    <>
+      <StarsBoard counts={counts} range={range} base="/dashboard" starHref={(k) => `/achievements?${keep}&milestone=${k}#list`} />
+      <section class="card latest3-card-wrap">
+        <div class="card-head"><h2>Latest achievements</h2><a href={`/achievements?${keep}#list`}>All</a></div>
+        <LatestThree rows={latest} href={`/achievements?${keep}#list`} />
+      </section>
+    </>
   )
 
   if (!teacher) {
@@ -247,7 +249,7 @@ app.get('/dashboard', async (c) => {
               <MiniBoard rows={board} />
             </section>
           </div>
-          <div class="stack">{achBoard}{noticeBoard}</div>
+          {noticeBoard}
         </div>
       </>,
     )
@@ -288,7 +290,7 @@ app.get('/dashboard', async (c) => {
             <AttendanceSummary {...monthCounts} />
           </section>
         </div>
-        <div class="stack">{achBoard}{noticeBoard}</div>
+        {noticeBoard}
       </div>
     </>,
   )
