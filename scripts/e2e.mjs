@@ -169,6 +169,18 @@ r = await admin.get('/leaderboard')
 const row = r.text.split('<tr').find((x) => x.includes('who-cell') && x.includes(`M Nofile ${its2}`))
 ok(!!row && row.includes('+7') && row.includes('<b>7</b>'), 'leaderboard shows merit for teacher without completed profile')
 
+// 8c. Deleting merit / demerit
+r = await admin.post(`/teachers/${nid}/points`, { kind: 'demerit', points: '3', event_date: today, reason: 'Entered by mistake' })
+r = await admin.get(`/teachers/${nid}`)
+const delUrl = r.text.split('<li class="point').find((x) => x.includes('Entered by mistake'))?.match(/action="(?:\/abn)?(\/teachers\/\d+\/points\/\d+\/delete)"/)?.[1]
+ok(!!delUrl && r.text.includes('Score') , 'Principal sees a Delete button on each entry')
+r = await head.post(delUrl, {})
+ok(r.status === 403 || r.status === 404, 'a head without approval rights cannot delete an approved entry')
+r = await admin.follow(delUrl, {})
+ok(r.text.includes('Deleted: −3 demerit (Entered by mistake)') && !r.text.includes('Entered by mistake</div>'), 'Principal deletes an entry')
+r = await admin.get('/leaderboard')
+ok(r.text.split('<tr').find((x) => x.includes('who-cell') && x.includes(`M Nofile ${its2}`))?.includes('<b>7</b>'), 'score is back to 7 after the delete')
+
 // 10. Attendance codes: P / A / CL / EA
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
 const yesterday = addDays(today, -1)

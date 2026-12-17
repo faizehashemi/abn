@@ -512,3 +512,4 @@ a.star:hover { transform: scale(1.05); }
 .tq-history li { margin: 0 0 10px; }
 .tabs-inline { margin: 0; border: 0; }
 .tq-actions details[open] { flex-basis: 100%; }
+.point-delete { margin-left: 4px; } .point-delete .linklike { color: var(--demerit); font-size: 12.5px; }

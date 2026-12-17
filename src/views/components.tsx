@@ -25,7 +25,7 @@ export function pointSentence(p: PointRow, you: boolean): string {
   return `${you ? 'You got' : 'Received'} ${n} on ${fmtDate(p.event_date)} for ${p.reason}`
 }
 
-export function PointsTable(props: { rows: PointRow[]; showStatus?: boolean; showRequester?: boolean; you?: boolean }) {
+export function PointsTable(props: { rows: PointRow[]; showStatus?: boolean; showRequester?: boolean; you?: boolean; deleteUrl?: (p: PointRow) => string | null }) {
   if (props.rows.length === 0) return <Empty>No merit or demerit entries yet.</Empty>
   return (
     <ul class="points-list">
@@ -41,6 +41,12 @@ export function PointsTable(props: { rows: PointRow[]; showStatus?: boolean; sho
             </div>
           </div>
           {props.showStatus ? <StatusPill status={p.status} /> : null}
+          {props.deleteUrl?.(p) ? (
+            <form method="post" action={props.deleteUrl(p)!} class="point-delete"
+              data-confirm={`Delete this ${p.kind} (${p.kind === 'merit' ? '+' : '−'}${p.points}, ${p.reason})? ${p.status === 'approved' ? 'The score changes at once. ' : ''}This cannot be undone.`}>
+              <button class="btn btn-sm linklike" title="Delete this entry">Delete</button>
+            </form>
+          ) : null}
         </li>
       ))}
     </ul>

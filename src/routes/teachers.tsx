@@ -173,7 +173,9 @@ app.get('/teachers/:id', async (c) => {
 
       <section class="card">
         <h2>Merit / Demerit history</h2>
-        <PointsTable rows={pts.results} showStatus showRequester />
+        <PointsTable rows={pts.results} showStatus showRequester
+          deleteUrl={(p) => (approveOwn || (p.status === 'pending' && p.requested_by === viewer.id) ? `/teachers/${t.id}/points/${p.id}/delete` : null)} />
+        {approveOwn ? <p class="muted small">You can delete any entry here; a deleted entry no longer counts in the score.</p> : null}
       </section>
 
       {mayAssign || mayRoles || mayManage ? (
@@ -271,6 +273,21 @@ app.post('/teachers/:id/points', async (c) => {
     await notifyUsers(c.env, to, { title: `${kind === 'merit' ? 'Merit' : 'Demerit'} request: ${target.full_name}`, body: `${viewer.full_name} wants to give ${kind === 'merit' ? '+' : '−'}${points} ${kind} for: ${reason}`, url: '/admin/approvals#points', kind: 'points' })
   })())
   return back(c, url, 'ok', `Request sent for approval: ${kind === 'merit' ? '+' : '−'}${points} ${kind} for ${target.full_name}.`)
+})
+
+// Delete a merit / demerit entry: anyone who can approve points for this teacher may delete any entry;
+// the person who sent a request may withdraw it while it is still pending.
+app.post('/teachers/:id/points/:pid/delete', async (c) => {
+  const viewer = c.get('user')
+  const target = await getUserById(c.env, Number(c.req.param('id')))
+  if (!target) return c.notFound()
+  const url = `/teachers/${target.id}`
+  const p = await c.env.DB.prepare('SELECT * FROM points WHERE id = ? AND teacher_id = ?').bind(Number(c.req.param('pid')), target.id).first<PointRow>()
+  if (!p) return back(c, url, 'err', 'That entry no longer exists.')
+  const ok = covers(viewer, 'points.approve', target) || (p.status === 'pending' && p.requested_by === viewer.id)
+  if (!ok) return c.text('Forbidden: you cannot delete this entry.', 403)
+  await c.env.DB.prepare('DELETE FROM points WHERE id = ?').bind(p.id).run()
+  return back(c, url, 'ok', `Deleted: ${p.kind === 'merit' ? '+' : '−'}${p.points} ${p.kind} (${p.reason}).`)
 })
 
 export default app
