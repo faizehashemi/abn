@@ -102,17 +102,22 @@ Every message lands in the person's **Notifications** inbox (menu badge + dashbo
 - Sent automatically: announcements, leave requests (to approvers) and decisions (to the teacher; the teacher's section heads and the Principal are told who is away), merit/demerit requests and approvals, joining requests, Hafiz confirmations, monthly scorecards.
 - Keys: `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, `VAPID_PRIVATE_KEY` as a Worker secret (`node scripts/vapid-keys.mjs` makes a pair).
 
-## Taqdeem and Achievements (separate modules, separate pages)
+## Taqdeem (internal assessment)
 
-**Milestones:** Surah al-Balad, Surah al-Inshiqaq, Marhala Ula, Saniya, Salesa, Rabea, Khamesa, Sadesa, Sabea, and Hifz (Huffaz).
+- When a student has memorised a milestone, the teacher notes the student and the date memorised. They then **choose the Taqdeem day**: any date from today up to **20 days** after the date memorised. A student who is ready need not wait.
+- The Principal (or anyone given *Take Taqdeem*) sees the schedule (overdue / today / upcoming) and can:
+  - **✓ Taqdeem done**, with a **grade**: Mumtaz, First grade, Second grade or Third grade.
+  - **Replan** to another date.
+  - **Reattempt**, with remarks and the next date.
+- Every step is kept in the history. Teachers are notified, and the 8:30 am cron reminds everyone of the day's Taqdeem.
 
-- **Taqdeem** (`/taqdeem`): when a student has memorised a milestone, the teacher notes the student and the date. Taqdeem with the Principal is scheduled **20 days later** (today if that is already past).
-- The Principal (or anyone given *Take Taqdeem*, optionally for their own sections) sees the schedule (overdue / today / upcoming) and can:
-  - **✓ Taqdeem done**: the milestone becomes an achievement.
-  - **Replan**: move it to another date.
-  - **Reattempt**: remarks plus the date of the next Taqdeem.
-- Every step is kept in the Taqdeem's history. Teachers are notified of each decision, and the morning cron reminds everyone of the day's Taqdeem.
-- **Achievements** (dashboard and `/achievements`): a gold star per milestone with the number cleared in the chosen range (all time, this year, this month, last 30 days or custom dates), plus the latest achievements ("Marhala Ula cleared by {student} under the guidance of {teacher}"). Tap a star to list that milestone.
+## Achievements (external assessments)
+
+- Separate from Taqdeem: a Taqdeem marked done does **not** count here.
+- Someone given *Submit achievements* (role **Achievement Submitter**) records that a student cleared a stage under a teacher: Surah al-Balad, Surah al-Inshiqaq, Marhala Ula … Sabea, or Hifz.
+- The Principal (*Approve achievements*) approves or rejects it. Only approved achievements count.
+- **Gold stars** per stage with a range (all time, this year, this month, last 30 days, custom).
+- The dashboard shows the **latest 3** as cards (student, stage, teacher). Approvers can delete wrong entries.
 
 ## Joining & profile
 

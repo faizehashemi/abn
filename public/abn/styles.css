@@ -529,3 +529,4 @@ a.star:hover { transform: scale(1.05); }
 .latest3-date { font-size: 12px; color: var(--muted); }
 .ach-submit summary { cursor: pointer; }
 .point-delete-btn { color: var(--demerit); font-size: 12.5px; }
+.tq-done { display: flex; gap: 6px; align-items: center; } .tq-done select { width: auto; padding: 4px 6px; font-size: 13px; }

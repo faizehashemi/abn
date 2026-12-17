@@ -6,11 +6,11 @@ import { can, covers, scopeOf, scopeSql } from '../lib/permissions'
 import { listSections } from '../lib/queries'
 import { notifyUsers, usersWithPermission } from '../lib/notifications'
 import { MILESTONES, MILESTONE_KEYS, milestoneLabel } from '../lib/milestones'
-import { TAQDEEM_GAP_DAYS, taqdeemDate } from '../lib/taqdeem'
+import { GRADES, TAQDEEM_GAP_DAYS, gradeLabel, latestTaqdeemDate } from '../lib/taqdeem'
 import { addDays, back, fmtDate, fmtDateTime, isISODate, str, todayISO } from '../lib/util'
 
 // Taqdeem: a student presents a memorised milestone to the Principal.
-//   1. The teacher notes the date the student memorised it → Taqdeem is scheduled 20 days later.
+//   1. The teacher notes the date the student memorised it and picks the Taqdeem day (within 20 days).
 //   2. The Principal (taqdeem.conduct) then marks it Done (the milestone is cleared), Replans it to another
 //      date, or asks for a Reattempt with remarks and a new date. Each step is kept as history.
 
@@ -18,7 +18,7 @@ const app = new Hono<AppEnv>()
 
 type Row = {
   id: number; student_name: string; student_its: string | null; teacher_id: number; teacher_name: string; section_name: string | null
-  milestone: string; memorized_on: string; scheduled_on: string; status: string; attempts: number; remarks: string | null; passed_on: string | null
+  milestone: string; memorized_on: string; scheduled_on: string; status: string; attempts: number; remarks: string | null; passed_on: string | null; grade: string | null
 }
 const SELECT = `SELECT t.*, u.full_name AS teacher_name, s.name AS section_name
   FROM taqdeem t JOIN users u ON u.id = t.teacher_id LEFT JOIN sections s ON s.id = t.section_id`
@@ -37,7 +37,7 @@ async function conducts(env: Env, user: User, t: Row) {
 }
 
 function when(t: Row, today: string) {
-  if (t.status === 'passed') return <span class="pill pill-approved">cleared {fmtDate(t.passed_on)}</span>
+  if (t.status === 'passed') return <span class="pill pill-approved">cleared {fmtDate(t.passed_on)}{t.grade ? ` · ${gradeLabel(t.grade)}` : ''}</span>
   if (t.status === 'cancelled') return <span class="pill pill-rejected">cancelled</span>
   const late = t.scheduled_on < today
   return <span class={`pill ${late ? 'pill-rejected' : t.scheduled_on === today ? 'pill-pending' : 'pill-new'}`}>{t.scheduled_on === today ? 'today' : late ? `overdue · ${fmtDate(t.scheduled_on)}` : fmtDate(t.scheduled_on)}</span>
@@ -60,7 +60,11 @@ function TaqdeemItem(props: { t: Row; today: string; actions: boolean; showTeach
         <div class="tq-actions">
           <form method="post" action={`/taqdeem/${t.id}/done`} class="tq-done">
             <input type="hidden" name="date" value={today} />
-            <button class="btn btn-sm btn-merit" title="Taqdeem given and the milestone cleared">✓ Taqdeem done</button>
+            <select name="grade" required aria-label="Grade">
+              <option value="">Grade…</option>
+              {GRADES.map((g) => <option value={g.key}>{g.label}</option>)}
+            </select>
+            <button class="btn btn-sm btn-merit" title="Taqdeem given and the milestone cleared, with this grade">✓ Taqdeem done</button>
           </form>
           <details class="tq-more">
             <summary class="btn btn-sm">Replan</summary>
@@ -111,7 +115,7 @@ app.get('/', async (c) => {
 
   return page(c, 'Taqdeem',
     <>
-      <PageHead title="Taqdeem" sub={`When a student has memorised a milestone, note the date: Taqdeem with the Principal is scheduled ${TAQDEEM_GAP_DAYS} days later.`} />
+      <PageHead title="Taqdeem" sub={`When a student has memorised a milestone, note the date and choose the Taqdeem day — any day within ${TAQDEEM_GAP_DAYS} days.`} />
 
       {conductor ? (
         <section class="card">
@@ -146,14 +150,18 @@ app.get('/', async (c) => {
               <div class="form-grid">
                 <label>Student name<input name="student_name" required maxlength={100} /></label>
                 <label>Student ITS <span class="hint">optional</span><input name="student_its" inputmode="numeric" pattern="\d{8}" maxlength={8} /></label>
-                <label>Date memorised<input type="date" name="memorized_on" required max={today} value={today} /></label>
+                <label>Date memorised<input type="date" name="memorized_on" id="tq-memorized" required max={today} value={today} /></label>
+                <label>Taqdeem date <span class="hint">any day within {TAQDEEM_GAP_DAYS} days</span>
+                  <input type="date" name="scheduled_on" id="tq-date" required min={today} max={latestTaqdeemDate(today, today)} value={addDays(today, 1)} />
+                </label>
                 {sections.length ? (
                   <label>Section
                     <select name="section_id">{sections.length > 1 ? <option value="">—</option> : null}{sections.map((s) => <option value={String(s.id)}>{s.name}</option>)}</select>
                   </label>
                 ) : null}
               </div>
-              <p class="hint">Taqdeem will be scheduled {TAQDEEM_GAP_DAYS} days after the date memorised (from today: {fmtDate(taqdeemDate(today))}).</p>
+              <p class="hint" id="tq-hint">Choose any Taqdeem date from today up to {TAQDEEM_GAP_DAYS} days after the date memorised — a student who is ready need not wait.</p>
+              <script dangerouslySetInnerHTML={{ __html: `(function(){var m=document.getElementById('tq-memorized'),d=document.getElementById('tq-date');if(!m||!d)return;var today='${today}';function add(s,n){var t=new Date(s+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}function upd(){if(!m.value)return;var last=add(m.value,${TAQDEEM_GAP_DAYS});if(last<today)last=today;d.min=today;d.max=last;if(!d.value||d.value>last||d.value<today)d.value=last<add(today,1)?last:add(today,1)}m.addEventListener('change',upd);upd()})()` }} />
               <div><button class="btn btn-primary" type="submit">Schedule Taqdeem</button></div>
             </form>
           </section>
@@ -185,7 +193,11 @@ app.post('/', async (c) => {
     `SELECT status FROM taqdeem WHERE milestone = ? AND status IN ('scheduled', 'passed') AND (${its ? 'student_its = ?' : 'student_its IS NULL AND lower(student_name) = lower(?) AND teacher_id = ?'})`,
   ).bind(milestone, ...(its ? [its] : [name, user.id])).first<{ status: string }>()
   if (dup) return back(c, '/taqdeem', 'err', `${name} already ${dup.status === 'passed' ? 'cleared' : 'has a Taqdeem scheduled for'} ${milestoneLabel(milestone)}.`)
-  const on = taqdeemDate(memorized) < today ? today : taqdeemDate(memorized)
+  // The teacher picks the Taqdeem day: any date from today up to 20 days after the date memorised.
+  const last = latestTaqdeemDate(memorized, today)
+  const picked = str(body.scheduled_on, 10)
+  if (picked && (!isISODate(picked) || picked < today || picked > last)) return back(c, '/taqdeem', 'err', `Choose a Taqdeem date between ${fmtDate(today)} and ${fmtDate(last)} (within ${TAQDEEM_GAP_DAYS} days of the date memorised).`)
+  const on = picked || last
   const row = await c.env.DB.prepare(
     `INSERT INTO taqdeem (student_name, student_its, teacher_id, section_id, milestone, memorized_on, scheduled_on, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
   ).bind(name, its || null, user.id, user.section_ids.includes(section) ? section : (user.section_ids.length === 1 ? user.section_ids[0] : null), milestone, memorized, on, user.id).first<{ id: number }>()
@@ -253,12 +265,14 @@ app.post('/:id/done', requirePerm('taqdeem.conduct'), async (c) => {
   const today = todayISO(c.env.TIMEZONE)
   const date = isISODate(body.date) && String(body.date) <= today ? String(body.date) : today
   const remarks = str(body.remarks, 300) || null
+  const grade = GRADES.find((g) => g.key === body.grade)
+  if (!grade) return back(c, backTo(c, t.id), 'err', `Choose the grade (${GRADES.map((g) => g.label).join(', ')}) to mark the Taqdeem done.`)
   await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE taqdeem SET status = 'passed', passed_on = ?, remarks = COALESCE(?, remarks), decided_by = ?, updated_at = datetime('now') WHERE id = ? AND status = 'scheduled'`).bind(date, remarks, user.id, t.id),
-    await event(c.env, t.id, 'passed', date, remarks, user.id),
+    c.env.DB.prepare(`UPDATE taqdeem SET status = 'passed', passed_on = ?, grade = ?, remarks = COALESCE(?, remarks), decided_by = ?, updated_at = datetime('now') WHERE id = ? AND status = 'scheduled'`).bind(date, grade.key, remarks, user.id, t.id),
+    event(c.env, t.id, 'passed', date, [`Grade: ${grade.label}`, remarks].filter(Boolean).join(' · '), user.id),
   ])
-  c.executionCtx.waitUntil(notifyUsers(c.env, [t.teacher_id], { title: `Mabrook! ${t.student_name} cleared ${milestoneLabel(t.milestone)}`, body: `Taqdeem done on ${fmtDate(date)}`, url: `/taqdeem/${t.id}`, kind: 'taqdeem' }))
-  return back(c, backTo(c, t.id), 'ok', `Taqdeem done: ${t.student_name} cleared ${milestoneLabel(t.milestone)}.`)
+  c.executionCtx.waitUntil(notifyUsers(c.env, [t.teacher_id], { title: `Mabrook! ${t.student_name} cleared ${milestoneLabel(t.milestone)} · ${grade.label}`, body: `Taqdeem done on ${fmtDate(date)}`, url: `/taqdeem/${t.id}`, kind: 'taqdeem' }))
+  return back(c, backTo(c, t.id), 'ok', `Taqdeem done: ${t.student_name} cleared ${milestoneLabel(t.milestone)} — ${grade.label}.`)
 })
 
 app.post('/:id/replan', requirePerm('taqdeem.conduct'), async (c) => {
