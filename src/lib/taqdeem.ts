@@ -1,5 +1,6 @@
 import type { Env } from '../types'
 import { addDays } from './util'
+import { milestoneLabel } from './milestones'
 
 // Taqdeem rules. Taqdeem is the internal assessment; it is separate from Achievements
 // (external assessments).
@@ -25,3 +26,9 @@ export async function taqdeemDueCount(env: Env, today: string, teacherId?: numbe
     .bind(today, ...(teacherId ? [teacherId] : [])).first<{ n: number }>()
   return r?.n ?? 0
 }
+
+/** Taqdeem is given per Juz (Juz 1 … Juz 30); stored in taqdeem.milestone as 'juz_N'. */
+export const JUZ = Array.from({ length: 30 }, (_, i) => ({ key: `juz_${i + 1}`, label: `Juz ${i + 1}` }))
+export const JUZ_KEYS = new Set<string>(JUZ.map((j) => j.key))
+/** Label of what a Taqdeem covers: "Juz 12" (older entries keep their milestone name). */
+export const portionLabel = (k: string) => JUZ.find((j) => j.key === k)?.label ?? milestoneLabel(k)

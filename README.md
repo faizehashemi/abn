@@ -104,7 +104,7 @@ Every message lands in the person's **Notifications** inbox (menu badge + dashbo
 
 ## Taqdeem (internal assessment)
 
-- When a student has memorised a milestone, the teacher notes the student and the date memorised. They then **choose the Taqdeem day**: any date from today up to **20 days** after the date memorised. A student who is ready need not wait.
+- When a student has memorised a **Juz (Juz 1 – 30)**, the teacher notes the student, the Juz and the date memorised. They then **choose the Taqdeem day**: any date from today up to **20 days** after the date memorised. A student who is ready need not wait.
 - The Principal (or anyone given *Take Taqdeem*) sees the schedule (overdue / today / upcoming) and can:
   - **✓ Taqdeem done**, with a **grade**: Mumtaz, First grade, Second grade or Third grade.
   - **Replan** to another date.
