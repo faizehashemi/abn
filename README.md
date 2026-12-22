@@ -29,7 +29,7 @@ Permissions: view teachers · manage teachers · approve joining · assign secti
 6. **Merit / Demerit.** A Section Head picks a teacher and submits *+ Merit* or *− Demerit* (points, date, reason). The Coordinator sees "Section Head X wants to give +5 Merit to Teacher Y for …" and approves or rejects it. **Final Score = approved merits − approved demerits.** An entry the Coordinator adds directly is approved immediately. The teacher gets an email when points are approved.
 7. **Leaderboard.** All teachers ranked by Final Score, with a section filter. Teachers see "You got 2 Demerits on 10 Sep 2026 for late coming".
 8. **Announcements.** The Coordinator posts. Important ones appear as a pop-up on every teacher's dashboard until acknowledged, and an email goes to all teachers: *"New Important Update on Portal - Please check"*.
-9. **Attendance.** Four codes: **P** Present, **A** Absent, **CL** Casual Leave, **EA** Evaluation Absent. Mark any date (so past days can be edited); CL and EA can also be recorded ahead of time. The page has *All Present* shortcuts and a CSV bulk upload (`ITS,Date,Status` with P / A / CL / EA). The monthly report can be filtered by section and exported to CSV. Teachers see a colour-coded calendar with totals.
+9. **Attendance.** Six codes: **P** Present, **A** Absent, **CL** Casual Leave, **EA** Evaluation Absent, **HC** Half CL (left partway through the day), **U** Musaid Huzur. Mark any date (so past days can be edited); CL and EA can also be recorded ahead of time. The page has *All Present* shortcuts and a CSV bulk upload (`ITS,Date,Status` with P / A / CL / EA). The monthly report can be filtered by section and exported to CSV. Teachers see a colour-coded calendar with totals.
 10. **Sections.** A teacher or Section Head can belong to several sections (tick boxes on the join form, profile, approval queue and the teacher's *Account & permissions*; CSV import accepts `Primary;Secondary`). A Section Head manages everyone who shares any of their sections.
 11. **Leave.** Teachers and Section Heads apply under *Leave* for CL or EA over a date range (today onwards, up to 31 days, Sundays not counted), with a reason. The Coordinator approves or rejects it on *Approvals*. Approval:
     - marks those days CL / EA on the attendance sheet automatically (tagged "approved leave"),
@@ -104,7 +104,7 @@ Every message lands in the person's **Notifications** inbox (menu badge + dashbo
 
 ## Taqdeem (internal assessment)
 
-- When a student has memorised a **Juz (Juz 1 – 30)**, the teacher notes the student, the Juz and the date memorised. They then **choose the Taqdeem day**: any date from today up to **20 days** after the date memorised. A student who is ready need not wait.
+- When a student has memorised a **Juz (Juz 1 – 30)**, the teacher notes the student, the Juz and the date memorised. They then **choose the Taqdeem day**: any date from today up to **10 days** after the date memorised. They also choose the **timing**: Morning, Period 1, Period 2, Period 3 or Period 4.
 - The Principal (or anyone given *Take Taqdeem*) sees the schedule (overdue / today / upcoming) and can:
   - **✓ Taqdeem done**, with a **grade**: Mumtaz, First grade, Second grade or Third grade.
   - **Replan** to another date.

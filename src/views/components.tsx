@@ -113,6 +113,9 @@ export function attendanceSentence(records: Record<string, string>): string {
   if (absent.length) parts.push(`You were absent on ${absent.map(fmtDate).join(', ')}.`)
   if (cl.length) parts.push(`Casual leave on ${cl.map(fmtDate).join(', ')}.`)
   if (ea.length) parts.push(`Evaluation absent on ${ea.map(fmtDate).join(', ')}.`)
+  const hc = byStatus('half_cl'), u = byStatus('huzur')
+  if (hc.length) parts.push(`Half CL on ${hc.map(fmtDate).join(', ')}.`)
+  if (u.length) parts.push(`Musaid Huzur (U) on ${u.map(fmtDate).join(', ')}.`)
   const present = byStatus('present').length
   parts.push(`Total present this month: ${present} day${present === 1 ? '' : 's'}.`)
   return parts.join(' ')

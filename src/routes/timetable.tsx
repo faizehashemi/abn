@@ -5,7 +5,7 @@ import { sectionLabel } from '../views/components'
 import { getUserById, isTeacher, requirePerm } from '../lib/auth'
 import { can, covers, scopeOf } from '../lib/permissions'
 import { listSections } from '../lib/queries'
-import { back, fmtDate, str, todayISO, weekdayMon0 } from '../lib/util'
+import { ATT_CODE, back, fmtDate, str, todayISO, weekdayMon0 } from '../lib/util'
 
 // Period timetable
 //   periods   – the school's bell schedule (Period 1 … 8, times editable)
@@ -162,7 +162,7 @@ app.get('/', async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT t.*, s.name AS section_name, u.full_name AS teacher_name, p.name AS period_name, a.status
          FROM timetable t JOIN users u ON u.id = t.teacher_id JOIN periods p ON p.id = t.period_id
-         JOIN attendance a ON a.teacher_id = t.teacher_id AND a.date = ? AND a.status IN ('absent', 'casual_leave', 'eval_absent')
+         JOIN attendance a ON a.teacher_id = t.teacher_id AND a.date = ? AND a.status IN ('absent', 'casual_leave', 'eval_absent', 'half_cl', 'huzur')
          LEFT JOIN sections s ON s.id = t.section_id
         WHERE t.weekday = ? ORDER BY p.sort, u.full_name`,
     ).bind(today, wd).all<any>()
@@ -193,7 +193,7 @@ app.get('/', async (c) => {
           <p class="muted small">Classes today whose teacher is marked absent or on leave.</p>
           <ul class="away-list">
             {cover.map((r) => (
-              <li><div class="grow"><b>{r.period_name}</b> · {r.section_name ?? '—'}{r.subject ? ` · ${r.subject}` : ''}</div><div>{r.teacher_name} <span class="pill pill-rejected">{r.status === 'absent' ? 'A' : r.status === 'casual_leave' ? 'CL' : 'EA'}</span></div></li>
+              <li><div class="grow"><b>{r.period_name}</b> · {r.section_name ?? '—'}{r.subject ? ` · ${r.subject}` : ''}</div><div>{r.teacher_name} <span class="pill pill-rejected">{ATT_CODE[r.status] ?? r.status}</span></div></li>
             ))}
           </ul>
         </section>

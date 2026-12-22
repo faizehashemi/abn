@@ -10,7 +10,7 @@ import { LatestThree, StarsBoard } from '../views/stars'
 import { latestAchievements, milestoneCounts, parseRange } from '../lib/achievements'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
-import { addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
+import { ATTENDANCE, addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
 
 const app = new Hono<AppEnv>()
 
@@ -409,7 +409,7 @@ app.get('/my/attendance', async (c) => {
       <AttendanceSummary {...monthCounts} label="this month" />
       <p class="summary-line">{attendanceSentence(records)}</p>
       <section class="card"><AttendanceCalendar month={month} records={records} baseUrl="/my/attendance" today={todayISO(tz)} /></section>
-      <p class="muted">All-time: {allTime.present} P · {allTime.absent} A · {allTime.casual_leave} CL · {allTime.eval_absent} EA</p>
+      <p class="muted">All-time: {ATTENDANCE.map((a) => `${allTime[a.status]} ${a.code}`).join(' · ')}</p>
     </>,
   )
 })

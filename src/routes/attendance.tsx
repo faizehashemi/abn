@@ -14,7 +14,7 @@ const app = new Hono<AppEnv>()
 type Roster = Pick<User, 'id' | 'its' | 'full_name' | 'photo_key'> & { section_name: string | null }
 
 /** Days that may be recorded ahead of time (planned absences). */
-const FUTURE_OK: AttendanceStatus[] = ['casual_leave', 'eval_absent']
+const FUTURE_OK: AttendanceStatus[] = ['casual_leave', 'eval_absent', 'half_cl', 'huzur']
 
 /** Teachers whose attendance `user` may mark / view, optionally narrowed to one section. */
 async function roster(c: any, user: User, filterIds: number[] | null, forView = false): Promise<Roster[] | null> {

@@ -4,7 +4,7 @@ import { page, PageHead, Avatar, Empty } from '../views/layout'
 import { SectionSelect } from '../views/components'
 import { attendanceViewScope, canViewTeacher, getUserById, isTeacher } from '../lib/auth'
 import { SECTION_NAMES_SQL, distanceMetres, getGeofence, inSections, listSections, parseSectionFilter } from '../lib/queries'
-import { back, fmtDate, fmtDateTime, isISODate, todayISO } from '../lib/util'
+import { ATT_CODE, back, fmtDate, fmtDateTime, isISODate, todayISO } from '../lib/util'
 import type { Env } from '../types'
 
 // Geofenced check-in: one button.
@@ -155,7 +155,7 @@ checkinsReport.get('/', async (c) => {
               {results.map((r) => (
                 <tr>
                   <td><div class="who-cell"><Avatar id={r.id} name={r.full_name} photo={r.photo_key} size={30} /><span><a href={`/teachers/${r.id}`}>{r.full_name}</a><small class="muted"> {r.section_name ?? ''}</small></span></div></td>
-                  <td>{r.checkin_at ? <>{fmtDateTime(r.checkin_at, tz).split(', ').pop()} <small class="muted">{r.source}</small></> : <span class="muted">{r.att === 'casual_leave' ? 'CL' : r.att === 'eval_absent' ? 'EA' : r.att === 'absent' ? 'A' : '—'}</span>}</td>
+                  <td>{r.checkin_at ? <>{fmtDateTime(r.checkin_at, tz).split(', ').pop()} <small class="muted">{r.source}</small></> : <span class="muted">{r.att ? ATT_CODE[r.att] ?? '—' : '—'}</span>}</td>
                   <td>{r.distance_m != null ? `${Math.round(r.distance_m)} m` : <span class="muted">—</span>}</td>
                   <td>{r.lat != null ? <a href={`https://maps.google.com/?q=${r.lat},${r.lng}`} target="_blank" rel="noopener">Map</a> : <span class="muted">—</span>}{r.accuracy != null ? <small class="muted"> ±{Math.round(r.accuracy)} m</small> : null}</td>
                 </tr>

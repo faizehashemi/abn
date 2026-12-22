@@ -107,6 +107,8 @@ export const ATTENDANCE: { status: AttendanceStatus; code: string; label: string
   { status: 'absent', code: 'A', label: 'Absent' },
   { status: 'casual_leave', code: 'CL', label: 'Casual Leave' },
   { status: 'eval_absent', code: 'EA', label: 'Evaluation Absent' },
+  { status: 'half_cl', code: 'HC', label: 'Half CL' },
+  { status: 'huzur', code: 'U', label: 'Musaid Huzur' },
 ]
 export const ATT_CODE: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.code]))
 export const ATT_LABEL: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.label]))
@@ -118,6 +120,8 @@ export function parseAttendanceStatus(v: string): AttendanceStatus | null {
   // "L" / "leave" kept so older CSV files still import (as Casual Leave).
   if (s === 'cl' || s === 'casual leave' || s === 'l' || s === 'leave') return 'casual_leave'
   if (s === 'ea' || s === 'evaluation absent' || s === 'eval absent') return 'eval_absent'
+  if (s === 'hc' || s === 'half cl' || s === 'half casual leave' || s === 'half day') return 'half_cl'
+  if (s === 'u' || s === 'musaid huzur' || s === 'huzur') return 'huzur'
   return null
 }
 

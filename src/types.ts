@@ -22,7 +22,7 @@ export type Env = {
 export type Role = 'coordinator' | 'head' | 'teacher'
 export type UserStatus = 'pending' | 'active' | 'rejected' | 'disabled'
 export type AttendanceScope = 'none' | 'section' | 'all'
-export type AttendanceStatus = 'present' | 'absent' | 'casual_leave' | 'eval_absent'
+export type AttendanceStatus = 'present' | 'absent' | 'casual_leave' | 'eval_absent' | 'half_cl' | 'huzur'
 export type LeaveKind = 'casual_leave' | 'eval_absent'
 export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 

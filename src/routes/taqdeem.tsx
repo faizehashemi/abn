@@ -5,7 +5,7 @@ import { getUserById, isTeacher, requirePerm } from '../lib/auth'
 import { can, covers, scopeOf, scopeSql } from '../lib/permissions'
 import { listSections } from '../lib/queries'
 import { notifyUsers, usersWithPermission } from '../lib/notifications'
-import { GRADES, JUZ, JUZ_KEYS, TAQDEEM_GAP_DAYS, gradeLabel, latestTaqdeemDate, portionLabel } from '../lib/taqdeem'
+import { GRADES, JUZ, JUZ_KEYS, SLOTS, SLOT_KEYS, SLOT_ORDER, TAQDEEM_GAP_DAYS, gradeLabel, latestTaqdeemDate, portionLabel, slotLabel } from '../lib/taqdeem'
 import { addDays, back, fmtDate, fmtDateTime, isISODate, str, todayISO } from '../lib/util'
 
 // Taqdeem: a student presents a memorised Juz (Juz 1 … 30) to the Principal.
@@ -17,7 +17,7 @@ const app = new Hono<AppEnv>()
 
 type Row = {
   id: number; student_name: string; student_its: string | null; teacher_id: number; teacher_name: string; section_name: string | null
-  milestone: string; memorized_on: string; scheduled_on: string; status: string; attempts: number; remarks: string | null; passed_on: string | null; grade: string | null
+  milestone: string; memorized_on: string; scheduled_on: string; status: string; attempts: number; remarks: string | null; passed_on: string | null; grade: string | null; slot: string | null
 }
 const SELECT = `SELECT t.*, u.full_name AS teacher_name, s.name AS section_name
   FROM taqdeem t JOIN users u ON u.id = t.teacher_id LEFT JOIN sections s ON s.id = t.section_id`
@@ -39,7 +39,8 @@ function when(t: Row, today: string) {
   if (t.status === 'passed') return <span class="pill pill-approved">cleared {fmtDate(t.passed_on)}{t.grade ? ` · ${gradeLabel(t.grade)}` : ''}</span>
   if (t.status === 'cancelled') return <span class="pill pill-rejected">cancelled</span>
   const late = t.scheduled_on < today
-  return <span class={`pill ${late ? 'pill-rejected' : t.scheduled_on === today ? 'pill-pending' : 'pill-new'}`}>{t.scheduled_on === today ? 'today' : late ? `overdue · ${fmtDate(t.scheduled_on)}` : fmtDate(t.scheduled_on)}</span>
+  const at = t.slot ? ` · ${slotLabel(t.slot)}` : ''
+  return <span class={`pill ${late ? 'pill-rejected' : t.scheduled_on === today ? 'pill-pending' : 'pill-new'}`}>{t.scheduled_on === today ? `today${at}` : late ? `overdue · ${fmtDate(t.scheduled_on)}${at}` : `${fmtDate(t.scheduled_on)}${at}`}</span>
 }
 
 function TaqdeemItem(props: { t: Row; today: string; actions: boolean; showTeacher?: boolean }) {
@@ -69,6 +70,7 @@ function TaqdeemItem(props: { t: Row; today: string; actions: boolean; showTeach
             <summary class="btn btn-sm">Replan</summary>
             <form method="post" action={`/taqdeem/${t.id}/replan`} class="tq-form">
               <label>New date<input type="date" name="date" required min={today} value={addDays(today, 1)} /></label>
+              <label>Timing<select name="slot" required>{SLOTS.map((s) => <option value={s.key} selected={s.key === (t.slot ?? 'morning')}>{s.label}</option>)}</select></label>
               <label>Remarks <span class="hint">optional</span><input name="remarks" maxlength={300} /></label>
               <button class="btn btn-sm btn-primary">Replan</button>
             </form>
@@ -78,6 +80,7 @@ function TaqdeemItem(props: { t: Row; today: string; actions: boolean; showTeach
             <form method="post" action={`/taqdeem/${t.id}/reattempt`} class="tq-form">
               <label>Remarks<textarea name="remarks" required maxlength={500} rows={2} placeholder="What needs more work"></textarea></label>
               <label>Next Taqdeem on<input type="date" name="date" required min={today} value={addDays(today, TAQDEEM_GAP_DAYS)} /></label>
+              <label>Timing<select name="slot" required>{SLOTS.map((s) => <option value={s.key} selected={s.key === (t.slot ?? 'morning')}>{s.label}</option>)}</select></label>
               <button class="btn btn-sm btn-demerit">Ask for reattempt</button>
             </form>
           </details>
@@ -99,14 +102,13 @@ app.get('/', async (c) => {
   if (conductor) {
     const f = scopeSql(user, 'taqdeem.conduct', 'u')
     const horizon = view === 'all' ? '' : ` AND t.scheduled_on <= '${addDays(today, 7)}'`
-    board = (await c.env.DB.prepare(`${SELECT} WHERE t.status = 'scheduled'${horizon}${f ? ` AND ${f.sql}` : ''} ORDER BY t.scheduled_on, u.full_name, t.student_name`)
+    board = (await c.env.DB.prepare(`${SELECT} WHERE t.status = 'scheduled'${horizon}${f ? ` AND ${f.sql}` : ''} ORDER BY t.scheduled_on, ${SLOT_ORDER}, u.full_name, t.student_name`)
       .bind(...(f?.args ?? [])).all<Row>()).results
   }
   const mine = teacher
     ? (await c.env.DB.prepare(`${SELECT} WHERE t.teacher_id = ? AND (t.status = 'scheduled' OR (t.status = 'passed' AND t.passed_on >= ?)) ORDER BY t.status DESC, t.scheduled_on`)
       .bind(user.id, addDays(today, -60)).all<Row>()).results
     : []
-  const sections = (await listSections(c.env)).filter((s) => user.section_ids.includes(s.id))
   const overdue = board.filter((t) => t.scheduled_on < today), todays = board.filter((t) => t.scheduled_on === today), later = board.filter((t) => t.scheduled_on > today)
   const Group = (p: { title: string; rows: Row[] }) => p.rows.length ? (
     <div class="tq-group"><h3>{p.title} <span class="badge">{p.rows.length}</span></h3><ul class="tq-list">{p.rows.map((t) => <TaqdeemItem t={t} today={today} actions showTeacher />)}</ul></div>
@@ -153,11 +155,12 @@ app.get('/', async (c) => {
                 <label>Taqdeem date <span class="hint">any day within {TAQDEEM_GAP_DAYS} days</span>
                   <input type="date" name="scheduled_on" id="tq-date" required min={today} max={latestTaqdeemDate(today, today)} value={addDays(today, 1)} />
                 </label>
-                {sections.length ? (
-                  <label>Section
-                    <select name="section_id">{sections.length > 1 ? <option value="">—</option> : null}{sections.map((s) => <option value={String(s.id)}>{s.name}</option>)}</select>
-                  </label>
-                ) : null}
+                <label>Timing <span class="hint">when in the day</span>
+                  <select name="slot" required>
+                    <option value="">Choose…</option>
+                    {SLOTS.map((s) => <option value={s.key}>{s.label}</option>)}
+                  </select>
+                </label>
               </div>
               <p class="hint" id="tq-hint">Choose any Taqdeem date from today up to {TAQDEEM_GAP_DAYS} days after the date memorised — a student who is ready need not wait.</p>
               <script dangerouslySetInnerHTML={{ __html: `(function(){var m=document.getElementById('tq-memorized'),d=document.getElementById('tq-date');if(!m||!d)return;var today='${today}';function add(s,n){var t=new Date(s+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}function upd(){if(!m.value)return;var last=add(m.value,${TAQDEEM_GAP_DAYS});if(last<today)last=today;d.min=today;d.max=last;if(!d.value||d.value>last||d.value<today)d.value=last<add(today,1)?last:add(today,1)}m.addEventListener('change',upd);upd()})()` }} />
@@ -182,9 +185,10 @@ app.post('/', async (c) => {
   const name = str(body.student_name, 100).replace(/\s+/g, ' ')
   const its = str(body.student_its, 8)
   const memorized = str(body.memorized_on, 10)
-  const section = Number(body.section_id)
+  const slot = String(body.slot ?? '')
   const today = todayISO(c.env.TIMEZONE)
   if (!JUZ_KEYS.has(milestone)) return back(c, '/taqdeem', 'err', 'Choose the Juz memorised (Juz 1 to 30).')
+  if (!SLOT_KEYS.has(slot)) return back(c, '/taqdeem', 'err', 'Choose the timing: Morning or Period 1 to 4.')
   if (!name) return back(c, '/taqdeem', 'err', "Enter the student's name.")
   if (its && !/^\d{8}$/.test(its)) return back(c, '/taqdeem', 'err', 'Student ITS must be 8 digits (or leave it empty).')
   if (!isISODate(memorized) || memorized > today) return back(c, '/taqdeem', 'err', 'Enter the date memorised (not in the future).')
@@ -198,14 +202,14 @@ app.post('/', async (c) => {
   if (picked && (!isISODate(picked) || picked < today || picked > last)) return back(c, '/taqdeem', 'err', `Choose a Taqdeem date between ${fmtDate(today)} and ${fmtDate(last)} (within ${TAQDEEM_GAP_DAYS} days of the date memorised).`)
   const on = picked || last
   const row = await c.env.DB.prepare(
-    `INSERT INTO taqdeem (student_name, student_its, teacher_id, section_id, milestone, memorized_on, scheduled_on, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-  ).bind(name, its || null, user.id, user.section_ids.includes(section) ? section : (user.section_ids.length === 1 ? user.section_ids[0] : null), milestone, memorized, on, user.id).first<{ id: number }>()
+    `INSERT INTO taqdeem (student_name, student_its, teacher_id, section_id, milestone, memorized_on, scheduled_on, slot, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+  ).bind(name, its || null, user.id, user.section_ids.length === 1 ? user.section_ids[0] : null, milestone, memorized, on, slot, user.id).first<{ id: number }>()
   await event(c.env, row!.id, 'noted', on, null, user.id).run()
   c.executionCtx.waitUntil((async () => {
     const to = (await usersWithPermission(c.env, 'taqdeem.conduct', user.section_ids)).filter((id) => id !== user.id)
-    await notifyUsers(c.env, to, { title: `Taqdeem on ${fmtDate(on)}: ${name}`, body: `${portionLabel(milestone)} · ${user.full_name}`, url: '/taqdeem', kind: 'taqdeem' })
+    await notifyUsers(c.env, to, { title: `Taqdeem on ${fmtDate(on)} · ${slotLabel(slot)}: ${name}`, body: `${portionLabel(milestone)} · ${user.full_name}`, url: '/taqdeem', kind: 'taqdeem' })
   })())
-  return back(c, '/taqdeem', 'ok', `Taqdeem scheduled for ${name} (${portionLabel(milestone)}) on ${fmtDate(on)}.`)
+  return back(c, '/taqdeem', 'ok', `Taqdeem scheduled for ${name} (${portionLabel(milestone)}) on ${fmtDate(on)} · ${slotLabel(slot)}.`)
 })
 
 // ---------- one taqdeem: details and history ----------
@@ -281,11 +285,12 @@ app.post('/:id/replan', requirePerm('taqdeem.conduct'), async (c) => {
   const date = String(body.date ?? '')
   const remarks = str(body.remarks, 300) || null
   if (!isISODate(date) || date < todayISO(c.env.TIMEZONE)) return back(c, backTo(c, t.id), 'err', 'Choose a new date (today or later).')
+  const slot = SLOT_KEYS.has(String(body.slot)) ? String(body.slot) : t.slot
   await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE taqdeem SET scheduled_on = ?, remarks = COALESCE(?, remarks), updated_at = datetime('now') WHERE id = ?`).bind(date, remarks, t.id),
-    await event(c.env, t.id, 'replanned', date, remarks, user.id),
+    c.env.DB.prepare(`UPDATE taqdeem SET scheduled_on = ?, slot = ?, remarks = COALESCE(?, remarks), updated_at = datetime('now') WHERE id = ?`).bind(date, slot, remarks, t.id),
+    event(c.env, t.id, 'replanned', date, [slot ? slotLabel(slot) : null, remarks].filter(Boolean).join(' · ') || null, user.id),
   ])
-  c.executionCtx.waitUntil(notifyUsers(c.env, [t.teacher_id], { title: `Taqdeem moved to ${fmtDate(date)}: ${t.student_name}`, body: `${portionLabel(t.milestone)}${remarks ? ` · ${remarks}` : ''}`, url: `/taqdeem/${t.id}`, kind: 'taqdeem' }))
+  c.executionCtx.waitUntil(notifyUsers(c.env, [t.teacher_id], { title: `Taqdeem moved to ${fmtDate(date)}${slot ? ` · ${slotLabel(slot)}` : ''}: ${t.student_name}`, body: `${portionLabel(t.milestone)}${remarks ? ` · ${remarks}` : ''}`, url: `/taqdeem/${t.id}`, kind: 'taqdeem' }))
   return back(c, backTo(c, t.id), 'ok', `Taqdeem for ${t.student_name} replanned to ${fmtDate(date)}.`)
 })
 
@@ -297,8 +302,9 @@ app.post('/:id/reattempt', requirePerm('taqdeem.conduct'), async (c) => {
   const remarks = str(body.remarks, 500)
   if (!remarks) return back(c, backTo(c, t.id), 'err', 'Write remarks for the reattempt.')
   if (!isISODate(date) || date < todayISO(c.env.TIMEZONE)) return back(c, backTo(c, t.id), 'err', 'Choose the date of the next Taqdeem (today or later).')
+  const slot = SLOT_KEYS.has(String(body.slot)) ? String(body.slot) : t.slot
   await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE taqdeem SET scheduled_on = ?, attempts = attempts + 1, remarks = ?, updated_at = datetime('now') WHERE id = ?`).bind(date, remarks, t.id),
+    c.env.DB.prepare(`UPDATE taqdeem SET scheduled_on = ?, slot = ?, attempts = attempts + 1, remarks = ?, updated_at = datetime('now') WHERE id = ?`).bind(date, slot, remarks, t.id),
     await event(c.env, t.id, 'reattempt', date, remarks, user.id),
   ])
   c.executionCtx.waitUntil(notifyUsers(c.env, [t.teacher_id], { title: `Reattempt on ${fmtDate(date)}: ${t.student_name} · ${portionLabel(t.milestone)}`, body: `Remarks: ${remarks}`, url: `/taqdeem/${t.id}`, kind: 'taqdeem' }))
