@@ -1,10 +1,10 @@
 -- 0013: two more attendance codes, and the time of day for a Taqdeem.
---   HC = Half CL (left partway through the day) · U = Musaid Huzur duty.
+--   HC = Half CL (left partway through the day) · U = Uzur.
 
 CREATE TABLE attendance_new (
   teacher_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   date        TEXT NOT NULL,
-  status      TEXT NOT NULL CHECK (status IN ('present', 'absent', 'casual_leave', 'eval_absent', 'half_cl', 'huzur')),
+  status      TEXT NOT NULL CHECK (status IN ('present', 'absent', 'casual_leave', 'eval_absent', 'half_cl', 'u')),
   note        TEXT,
   marked_by   INTEGER REFERENCES users(id),
   leave_id    INTEGER REFERENCES leave_requests(id) ON DELETE SET NULL,

@@ -531,14 +531,14 @@ a.star:hover { transform: scale(1.05); }
 .point-delete-btn { color: var(--demerit); font-size: 12.5px; }
 .tq-done { display: flex; gap: 6px; align-items: center; } .tq-done select { width: auto; padding: 4px 6px; font-size: 13px; }
 
-/* attendance: HC (Half CL) and U (Musaid Huzur) */
-:root { --half: #b8590b; --half-bg: #fde9d7; --huzur: #0f6e73; --huzur-bg: #d9f1f1; }
-.stat-half_cl .stat-value { color: var(--half); } .stat-huzur .stat-value { color: var(--huzur); }
+/* attendance: HC (Half CL) and U (Uzur) */
+:root { --half: #b8590b; --half-bg: #fde9d7; --u-code: #0f6e73; --u-code-bg: #d9f1f1; }
+.stat-half_cl .stat-value { color: var(--half); } .stat-u .stat-value { color: var(--u-code); }
 .chip-half_cl input:checked + span { background: var(--half); border-color: var(--half); color: #fff; }
-.chip-huzur input:checked + span { background: var(--huzur); border-color: var(--huzur); color: #fff; }
+.chip-u input:checked + span { background: var(--u-code); border-color: var(--u-code); color: #fff; }
 .cal-half_cl { background: var(--half-bg); border-color: #f4c9a3; color: var(--half); }
-.cal-huzur { background: var(--huzur-bg); border-color: #a8dcdc; color: var(--huzur); }
-.dot-half_cl { background: var(--half); } .dot-huzur { background: var(--huzur); }
+.cal-u { background: var(--u-code-bg); border-color: #a8dcdc; color: var(--u-code); }
+.dot-half_cl { background: var(--half); } .dot-u { background: var(--u-code); }
 .m-half_cl { background: var(--half-bg); color: var(--half); font-weight: 700; }
-.m-huzur { background: var(--huzur-bg); color: var(--huzur); font-weight: 700; }
-.code-half_cl { background: var(--half-bg); color: var(--half); } .code-huzur { background: var(--huzur-bg); color: var(--huzur); }
+.m-u { background: var(--u-code-bg); color: var(--u-code); font-weight: 700; }
+.code-half_cl { background: var(--half-bg); color: var(--half); } .code-u { background: var(--u-code-bg); color: var(--u-code); }

@@ -99,7 +99,7 @@ export async function attendanceCounts(env: Env, teacherId: number, start?: stri
        SUM(status = 'casual_leave') AS casual_leave,
        SUM(status = 'eval_absent')  AS eval_absent,
        SUM(status = 'half_cl')      AS half_cl,
-       SUM(status = 'huzur')        AS huzur
+       SUM(status = 'u')            AS u
      FROM attendance WHERE teacher_id = ? ${range}`,
   )
   const row = await (start && end ? stmt.bind(teacherId, start, end) : stmt.bind(teacherId)).first<Record<string, number | null>>()
@@ -109,7 +109,7 @@ export async function attendanceCounts(env: Env, teacherId: number, start?: stri
     casual_leave: row?.casual_leave ?? 0,
     eval_absent: row?.eval_absent ?? 0,
     half_cl: row?.half_cl ?? 0,
-    huzur: row?.huzur ?? 0,
+    u: row?.u ?? 0,
   }
 }
 

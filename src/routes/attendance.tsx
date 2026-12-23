@@ -14,7 +14,7 @@ const app = new Hono<AppEnv>()
 type Roster = Pick<User, 'id' | 'its' | 'full_name' | 'photo_key'> & { section_name: string | null }
 
 /** Days that may be recorded ahead of time (planned absences). */
-const FUTURE_OK: AttendanceStatus[] = ['casual_leave', 'eval_absent', 'half_cl', 'huzur']
+const FUTURE_OK: AttendanceStatus[] = ['casual_leave', 'eval_absent', 'half_cl', 'u']
 
 /** Teachers whose attendance `user` may mark / view, optionally narrowed to one section. */
 async function roster(c: any, user: User, filterIds: number[] | null, forView = false): Promise<Roster[] | null> {
@@ -257,7 +257,7 @@ app.get('/report', async (c) => {
     <>
       <PageHead title="Attendance" sub={fmtMonth(month)} actions={<a class="btn btn-sm" href={`/attendance/export?month=${month}${sectionFilter ? `&section=${sectionFilter}` : ''}`}>Export CSV</a>} />
       {attendanceScope(user) != null ? <Tabs active="report" /> : <div class="tabs"><a href="/attendance/report" class="active">Monthly Report</a><a href="/attendance/checkins">Check-ins</a></div>}
-      <p class="legend">{ATTENDANCE.map((a) => <span><i class={`dot dot-${a.status}`}></i>{a.code} · {a.label}</span>)}</p>
+      <p class="legend">{ATTENDANCE.map((a) => <span><i class={`dot dot-${a.status}`}></i>{a.code === a.label ? a.code : `${a.code} · ${a.label}`}</span>)}</p>
       <form method="get" class="filters card">
         <a class="btn btn-sm" href={q(shiftMonth(month, -1))}>‹</a>
         <input type="month" name="month" value={month} />
@@ -307,7 +307,7 @@ app.get('/export', async (c) => {
   if (!data) return c.text('Forbidden', 403)
   const { month, list, grid, days } = data
   const dates = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
-  const lines = [['ITS', 'Name', 'Section', ...dates, ...ATTENDANCE.map((a) => `${a.label} (${a.code})`)].join(',')]
+  const lines = [['ITS', 'Name', 'Section', ...dates, ...ATTENDANCE.map((a) => (a.code === a.label ? a.code : `${a.label} (${a.code})`))].join(',')]
   for (const t of list) {
     const rec = grid.get(t.id) ?? {}
     const vals = Object.values(rec)

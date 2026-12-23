@@ -85,7 +85,7 @@ export function AttendanceCalendar(props: { month: string; records: Record<strin
         })}
       </div>
       <div class="legend">
-        {ATTENDANCE.map((a) => <span><i class={`dot dot-${a.status}`}></i>{a.code} · {a.label}</span>)}
+        {ATTENDANCE.map((a) => <span><i class={`dot dot-${a.status}`}></i>{a.code === a.label ? a.code : `${a.code} · ${a.label}`}</span>)}
       </div>
     </div>
   )
@@ -96,7 +96,7 @@ export function AttendanceSummary(props: AttendanceTotals & { label?: string }) 
     <div class="stats stats-sm stats-att">
       {ATTENDANCE.map((a, i) => (
         <div class={`stat stat-${a.status}`}>
-          <span class="stat-label">{a.label} ({a.code}){i === 0 && props.label ? ` · ${props.label}` : ''}</span>
+          <span class="stat-label">{a.code === a.label ? a.code : `${a.label} (${a.code})`}{i === 0 && props.label ? ` · ${props.label}` : ''}</span>
           <span class="stat-value">{props[a.status]}</span>
         </div>
       ))}
@@ -113,9 +113,9 @@ export function attendanceSentence(records: Record<string, string>): string {
   if (absent.length) parts.push(`You were absent on ${absent.map(fmtDate).join(', ')}.`)
   if (cl.length) parts.push(`Casual leave on ${cl.map(fmtDate).join(', ')}.`)
   if (ea.length) parts.push(`Evaluation absent on ${ea.map(fmtDate).join(', ')}.`)
-  const hc = byStatus('half_cl'), u = byStatus('huzur')
+  const hc = byStatus('half_cl'), u = byStatus('u')
   if (hc.length) parts.push(`Half CL on ${hc.map(fmtDate).join(', ')}.`)
-  if (u.length) parts.push(`Musaid Huzur (U) on ${u.map(fmtDate).join(', ')}.`)
+  if (u.length) parts.push(`Uzur on ${u.map(fmtDate).join(', ')}.`)
   const present = byStatus('present').length
   parts.push(`Total present this month: ${present} day${present === 1 ? '' : 's'}.`)
   return parts.join(' ')

@@ -162,7 +162,7 @@ app.get('/', async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT t.*, s.name AS section_name, u.full_name AS teacher_name, p.name AS period_name, a.status
          FROM timetable t JOIN users u ON u.id = t.teacher_id JOIN periods p ON p.id = t.period_id
-         JOIN attendance a ON a.teacher_id = t.teacher_id AND a.date = ? AND a.status IN ('absent', 'casual_leave', 'eval_absent', 'half_cl', 'huzur')
+         JOIN attendance a ON a.teacher_id = t.teacher_id AND a.date = ? AND a.status IN ('absent', 'casual_leave', 'eval_absent', 'half_cl', 'u')
          LEFT JOIN sections s ON s.id = t.section_id
         WHERE t.weekday = ? ORDER BY p.sort, u.full_name`,
     ).bind(today, wd).all<any>()

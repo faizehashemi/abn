@@ -108,7 +108,7 @@ export const ATTENDANCE: { status: AttendanceStatus; code: string; label: string
   { status: 'casual_leave', code: 'CL', label: 'Casual Leave' },
   { status: 'eval_absent', code: 'EA', label: 'Evaluation Absent' },
   { status: 'half_cl', code: 'HC', label: 'Half CL' },
-  { status: 'huzur', code: 'U', label: 'Musaid Huzur' },
+  { status: 'u', code: 'U', label: 'Uzur' },
 ]
 export const ATT_CODE: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.code]))
 export const ATT_LABEL: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.label]))
@@ -121,7 +121,7 @@ export function parseAttendanceStatus(v: string): AttendanceStatus | null {
   if (s === 'cl' || s === 'casual leave' || s === 'l' || s === 'leave') return 'casual_leave'
   if (s === 'ea' || s === 'evaluation absent' || s === 'eval absent') return 'eval_absent'
   if (s === 'hc' || s === 'half cl' || s === 'half casual leave' || s === 'half day') return 'half_cl'
-  if (s === 'u' || s === 'musaid huzur' || s === 'huzur') return 'huzur'
+  if (s === 'u' || s === 'uzur') return 'u'
   return null
 }
 
