@@ -6,7 +6,7 @@ import { canGivePoints, canViewTeacher, getUserById, isTeacher } from '../lib/au
 import { can, covers, headSectionIds } from '../lib/permissions'
 import { notifyUsers, usersWithPermission } from '../lib/notifications'
 import { attendanceCounts, listSections, scoreboard, teacherTotals } from '../lib/queries'
-import { ATTENDANCE, back, currentMonth, fmtDate, isISODate, isMonth, monthBounds, str, todayISO } from '../lib/util'
+import { ATT_TOTALS, back, currentMonth, fmtDate, isISODate, isMonth, monthBounds, str, todayISO } from '../lib/util'
 import { notifyPointsApproved } from './admin'
 
 const app = new Hono<AppEnv>()
@@ -167,7 +167,7 @@ app.get('/teachers/:id', async (c) => {
           <h2>Attendance</h2>
           <AttendanceSummary {...monthCounts} label="month" />
           <AttendanceCalendar month={month} records={records} baseUrl={`/teachers/${t.id}`} today={todayISO(tz)} />
-          <p class="muted small">All-time: {ATTENDANCE.map((a) => `${allCounts[a.status]} ${a.code}`).join(' · ')}</p>
+          <p class="muted small">All-time: {ATT_TOTALS.map((a) => `${a.statuses.reduce((n, s) => n + (allCounts[s] ?? 0), 0)} ${a.code}`).join(' · ')}</p>
         </section>
       </div>
 

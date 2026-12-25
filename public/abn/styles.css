@@ -542,3 +542,14 @@ a.star:hover { transform: scale(1.05); }
 .m-half_cl { background: var(--half-bg); color: var(--half); font-weight: 700; }
 .m-u { background: var(--u-code-bg); color: var(--u-code); font-weight: 700; }
 .code-half_cl { background: var(--half-bg); color: var(--half); } .code-u { background: var(--u-code-bg); color: var(--u-code); }
+
+/* attendance month summary */
+.att-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.att-tile { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit; text-decoration: none; }
+.att-tile:hover { border-color: var(--gold); }
+.att-tile.active { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+.att-tile .code-chip { align-self: flex-start; }
+.att-tile-num { font-size: 24px; font-weight: 700; color: var(--navy); line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
+.code-present { background: var(--merit-bg); color: var(--merit); } .code-absent { background: var(--demerit-bg); color: var(--demerit); }
+.att-drill { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.att-drill h3 { font-size: 15px; margin: 0 0 6px; }

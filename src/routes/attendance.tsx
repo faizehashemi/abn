@@ -5,7 +5,7 @@ import { attendanceScope, attendanceViewScope } from '../lib/auth'
 import { SECTION_NAMES_SQL, inSections, listSections, parseSectionFilter } from '../lib/queries'
 import { SectionSelect } from '../views/components'
 import {
-  ATTENDANCE, ATT_CODE, ATT_LABEL, back, csvCell, currentMonth, daysInMonth, fmtDate, fmtMonth, isISODate, isMonth, monthBounds,
+  ATTENDANCE, ATT_CODE, ATT_LABEL, ATT_TOTALS, back, csvCell, currentMonth, daysInMonth, fmtDate, fmtMonth, isISODate, isMonth, monthBounds,
   normaliseDate, parseAttendanceStatus, parseCSV, shiftMonth, str, todayISO, weekdayMon0,
 } from '../lib/util'
 
@@ -252,6 +252,22 @@ app.get('/report', async (c) => {
   const dayNums = Array.from({ length: days }, (_, i) => i + 1)
   const q = (m: string) => `/attendance/report?month=${m}${sectionFilter ? `&section=${sectionFilter}` : ''}`
   const count = (rec: Record<string, string>, s: string) => Object.values(rec).filter((v) => v === s).length
+  const countAll = (rec: Record<string, string>, ss: string[]) => Object.values(rec).filter((v) => ss.includes(v)).length
+  // Month summary: one tile per code; tapping a tile lists who and on which dates.
+  const GROUPS = [
+    { key: 'present', code: 'P + U', label: 'Present (incl. U)', statuses: ['present', 'u'] },
+    ...ATTENDANCE.filter((a) => a.status !== 'present').map((a) => ({ key: a.status as string, code: a.code, label: a.code === a.label ? a.code : a.label, statuses: [a.status as string] })),
+  ]
+  const summary = GROUPS.map((g) => {
+    const people = list.map((t) => {
+      const rec = grid.get(t.id) ?? {}
+      const dates = Object.keys(rec).filter((d) => g.statuses.includes(rec[d]!)).sort()
+      return { t, dates }
+    }).filter((x) => x.dates.length)
+    return { ...g, people, days: people.reduce((n, x) => n + x.dates.length, 0) }
+  })
+  const pick = summary.find((g) => g.key === c.req.query('code')) ?? null
+  const qc = (code: string) => `${q(month)}&code=${code}#summary`
 
   return page(c, 'Attendance report',
     <>
@@ -267,6 +283,36 @@ app.get('/report', async (c) => {
         ) : null}
         <button class="btn btn-sm">Show</button>
       </form>
+      {list.length ? (
+        <section class="card" id="summary">
+          <div class="card-head"><h2>Month summary · {fmtMonth(month)}</h2><span class="muted small">Tap a code to see who and on which dates</span></div>
+          <div class="att-summary">
+            {summary.map((g) => (
+              <a href={pick?.key === g.key ? `${q(month)}#summary` : qc(g.key)} class={`att-tile att-tile-${g.key}${pick?.key === g.key ? ' active' : ''}`}>
+                <b class={`code-chip code-${g.key}`}>{g.code}</b>
+                <span class="att-tile-num">{g.people.length}</span>
+                <span class="muted small">{g.people.length === 1 ? 'person' : 'people'} · {g.days} day{g.days === 1 ? '' : 's'}</span>
+              </a>
+            ))}
+          </div>
+          {pick ? (
+            <div class="att-drill">
+              <h3>{pick.label} · {fmtMonth(month)} <a class="small" href={`${q(month)}#summary`}>close</a></h3>
+              {pick.people.length === 0 ? <Empty>Nobody this month.</Empty> : (
+                <ul class="away-list">
+                  {pick.people.sort((a, b) => b.dates.length - a.dates.length).map(({ t, dates }) => (
+                    <li>
+                      <div class="grow"><a href={`/teachers/${t.id}?month=${month}`}><b>{t.full_name}</b></a><small class="muted"> {t.section_name ?? ''}</small>
+                        <div class="muted small">{dates.map((d) => Number(d.slice(8))).join(', ')} {fmtMonth(month).split(' ')[0]}</div></div>
+                      <b>{dates.length} day{dates.length === 1 ? '' : 's'}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <div class="card table-wrap">
         {list.length === 0 ? <Empty>No teachers in scope.</Empty> : (
           <table class="table att-matrix">
@@ -277,7 +323,7 @@ app.get('/report', async (c) => {
                   const wd = weekdayMon0(`${month}-${String(d).padStart(2, '0')}`)
                   return <th class={wd === 6 ? 'sun' : ''}>{d}<small>{'MTWTFSS'[wd]}</small></th>
                 })}
-                {ATTENDANCE.map((a) => <th class="num" title={a.label}>{a.code}</th>)}
+                {ATT_TOTALS.map((a) => <th class="num" title={a.key === 'present' ? 'Present (P + U)' : a.label}>{a.code}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -290,7 +336,7 @@ app.get('/report', async (c) => {
                       const st = rec[`${month}-${String(d).padStart(2, '0')}`]
                       return <td class={st ? `m-${st}` : ''} title={st ? ATT_LABEL[st] : undefined}>{st ? ATT_CODE[st] : ''}</td>
                     })}
-                    {ATTENDANCE.map((a) => <td class="num">{count(rec, a.status)}</td>)}
+                    {ATT_TOTALS.map((a) => <td class="num">{countAll(rec, a.statuses)}</td>)}
                   </tr>
                 )
               })}
@@ -307,12 +353,12 @@ app.get('/export', async (c) => {
   if (!data) return c.text('Forbidden', 403)
   const { month, list, grid, days } = data
   const dates = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
-  const lines = [['ITS', 'Name', 'Section', ...dates, ...ATTENDANCE.map((a) => (a.code === a.label ? a.code : `${a.label} (${a.code})`))].join(',')]
+  const lines = [['ITS', 'Name', 'Section', ...dates, ...ATT_TOTALS.map((a) => (a.key === 'present' ? 'Present (P + U)' : `${a.label} (${a.code})`))].join(',')]
   for (const t of list) {
     const rec = grid.get(t.id) ?? {}
     const vals = Object.values(rec)
     lines.push([t.its, t.full_name, t.section_name ?? '', ...dates.map((d) => (rec[d] ? ATT_CODE[rec[d]] : '')),
-      ...ATTENDANCE.map((a) => vals.filter((v) => v === a.status).length)].map(csvCell).join(','))
+      ...ATT_TOTALS.map((a) => vals.filter((v) => (a.statuses as string[]).includes(v)).length)].map(csvCell).join(','))
   }
   return c.body(lines.join('\r\n'), 200, {
     'Content-Type': 'text/csv; charset=utf-8',

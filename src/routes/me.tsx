@@ -10,7 +10,7 @@ import { LatestThree, StarsBoard } from '../views/stars'
 import { latestAchievements, milestoneCounts, parseRange } from '../lib/achievements'
 import { hashPassword, verifyPassword } from '../lib/crypto'
 import { type FormBody, idList, one, saveProfile } from '../lib/profile'
-import { ATTENDANCE, addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
+import { ATT_TOTALS, addDays, back, currentMonth, fmtDate, fmtMonth, fmtDateTime, isMonth, monthBounds, todayISO } from '../lib/util'
 
 const app = new Hono<AppEnv>()
 
@@ -186,7 +186,7 @@ app.get('/dashboard', async (c) => {
     const f = ids ? ` AND teacher_id IN (SELECT user_id FROM user_sections WHERE section_id IN (${ids.map(() => '?').join(',')}))` : ''
     const stats = await c.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM users WHERE status = 'active' AND role != 'coordinator') AS teachers,
-              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'present'${f}) AS present,
+              (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status IN ('present', 'u')${f}) AS present,
               (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'absent'${f}) AS absent,
               (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'casual_leave'${f}) AS cl,
               (SELECT COUNT(*) FROM attendance WHERE date = ?1 AND status = 'eval_absent'${f}) AS ea`,
@@ -409,7 +409,7 @@ app.get('/my/attendance', async (c) => {
       <AttendanceSummary {...monthCounts} label="this month" />
       <p class="summary-line">{attendanceSentence(records)}</p>
       <section class="card"><AttendanceCalendar month={month} records={records} baseUrl="/my/attendance" today={todayISO(tz)} /></section>
-      <p class="muted">All-time: {ATTENDANCE.map((a) => `${allTime[a.status]} ${a.code}`).join(' · ')}</p>
+      <p class="muted">All-time: {ATT_TOTALS.map((a) => `${a.statuses.reduce((n, s) => n + (allTime[s] ?? 0), 0)} ${a.code}`).join(' · ')}</p>
     </>,
   )
 })

@@ -6,6 +6,7 @@ import { requirePerm } from '../lib/auth'
 import { listSections } from '../lib/queries'
 import { allStaff, notifyUsers, pushNotification, pushReady } from '../lib/notifications'
 import { back, fmtDateTime, str } from '../lib/util'
+import { escapeHtml, sendMails, wrapHtml } from '../lib/email'
 import { idList, one } from '../lib/profile'
 
 // ---------- everyone: inbox + device subscription (mounted at /notifications) ----------
@@ -155,6 +156,7 @@ notifyAdmin.get('/', async (c) => {
             <div class="check-grid">{people.map((p) => <label class="check"><input type="checkbox" name="user_ids" value={String(p.id)} /> {p.full_name}</label>)}</div>
           </details>
         </fieldset>
+        <label class="check"><input type="checkbox" name="email" value="1" checked /> Also send an email: "You have a new notification on the portal — open the app to see it"</label>
         <div class="remind-row">
           <label class="check"><input type="checkbox" name="remind" value="1" /> Remind until read — pop up again every few hours (8:30 am – 5:30 pm) for those who haven't opened it, for</label>
           <select name="days" aria-label="Remind for"><option value="1">today</option><option value="2">2 days</option><option value="3">3 days</option><option value="7">a week</option></select>
@@ -214,7 +216,21 @@ notifyAdmin.post('/', async (c) => {
     title, body: str(one(body, 'body'), 1000), url: LINKS.some(([v]) => v === url) && url ? url : undefined,
     kind: 'message', audience, remind: one(body, 'remind') === '1', remindDays: Number(one(body, 'days')) || 1, createdBy: user.id,
   })
-  return back(c, '/admin/notify', 'ok', `Sent to ${r.recipients} ${r.recipients === 1 ? 'person' : 'people'} · popped up on ${r.pushed} device${r.pushed === 1 ? '' : 's'}.`)
+  let emailed = 0
+  if (one(body, 'email') === '1' && ids.length) {
+    const { results: people } = await c.env.DB.prepare(
+      `SELECT full_name, email FROM users WHERE status = 'active' AND email IS NOT NULL AND email != '' AND id IN (${ids.map(() => '?').join(',')})`,
+    ).bind(...ids).all<{ full_name: string; email: string }>()
+    emailed = people.length
+    const link = `${c.env.APP_URL}/notifications`
+    c.executionCtx.waitUntil(sendMails(c.env, people.map((p) => ({
+      to: p.email,
+      subject: `New notification on the ABN Teacher Portal: ${title}`,
+      text: `Dear ${p.full_name},\n\nYou have a new notification on the ABN Teacher Portal:\n\n${title}\n\nPlease open the app to see it: ${link}`,
+      html: wrapHtml(c.env, 'You have a new notification', `<p>Dear ${escapeHtml(p.full_name)},</p><p>You have a new notification on the ABN Teacher Portal:</p><p style="font-size:16px"><b>${escapeHtml(title)}</b></p><p><a href="${link}" style="display:inline-block;background:#1d2b4a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open the app to see it</a></p>`),
+    }))))
+  }
+  return back(c, '/admin/notify', 'ok', `Sent to ${r.recipients} ${r.recipients === 1 ? 'person' : 'people'} · popped up on ${r.pushed} device${r.pushed === 1 ? '' : 's'}${emailed ? ` · emailed ${emailed}` : ''}.`)
 })
 
 notifyAdmin.get('/:id', async (c) => {

@@ -110,6 +110,17 @@ export const ATTENDANCE: { status: AttendanceStatus; code: string; label: string
   { status: 'half_cl', code: 'HC', label: 'Half CL' },
   { status: 'u', code: 'U', label: 'Uzur' },
 ]
+/**
+ * Totals: U counts as Present (P and U are added together); the other codes stay separate.
+ * Used for per-teacher totals, summaries and the CSV export.
+ */
+export const ATT_TOTALS: { key: string; code: string; label: string; statuses: AttendanceStatus[] }[] = [
+  { key: 'present', code: 'P', label: 'Present', statuses: ['present', 'u'] },
+  { key: 'absent', code: 'A', label: 'Absent', statuses: ['absent'] },
+  { key: 'casual_leave', code: 'CL', label: 'Casual Leave', statuses: ['casual_leave'] },
+  { key: 'eval_absent', code: 'EA', label: 'Evaluation Absent', statuses: ['eval_absent'] },
+  { key: 'half_cl', code: 'HC', label: 'Half CL', statuses: ['half_cl'] },
+]
 export const ATT_CODE: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.code]))
 export const ATT_LABEL: Record<string, string> = Object.fromEntries(ATTENDANCE.map((a) => [a.status, a.label]))
 

@@ -1,5 +1,5 @@
 import type { LeaveRow, PointRow, Section, User, Wing } from '../types'
-import { ATTENDANCE, ATT_CODE, ATT_LABEL, daysInMonth, fmtDate, fmtMonth, shiftMonth, weekdayMon0 } from '../lib/util'
+import { ATTENDANCE, ATT_TOTALS, ATT_CODE, ATT_LABEL, daysInMonth, fmtDate, fmtMonth, shiftMonth, weekdayMon0 } from '../lib/util'
 import { byWing, type AttendanceTotals } from '../lib/queries'
 import { Empty, StatusPill } from './layout'
 
@@ -94,10 +94,10 @@ export function AttendanceCalendar(props: { month: string; records: Record<strin
 export function AttendanceSummary(props: AttendanceTotals & { label?: string }) {
   return (
     <div class="stats stats-sm stats-att">
-      {ATTENDANCE.map((a, i) => (
-        <div class={`stat stat-${a.status}`}>
-          <span class="stat-label">{a.code === a.label ? a.code : `${a.label} (${a.code})`}{i === 0 && props.label ? ` · ${props.label}` : ''}</span>
-          <span class="stat-value">{props[a.status]}</span>
+      {ATT_TOTALS.map((a, i) => (
+        <div class={`stat stat-${a.key}`}>
+          <span class="stat-label">{a.label} ({a.code}){i === 0 && props.label ? ` · ${props.label}` : ''}</span>
+          <span class="stat-value">{a.statuses.reduce((n, s) => n + (props[s] ?? 0), 0)}</span>
         </div>
       ))}
     </div>
@@ -113,10 +113,9 @@ export function attendanceSentence(records: Record<string, string>): string {
   if (absent.length) parts.push(`You were absent on ${absent.map(fmtDate).join(', ')}.`)
   if (cl.length) parts.push(`Casual leave on ${cl.map(fmtDate).join(', ')}.`)
   if (ea.length) parts.push(`Evaluation absent on ${ea.map(fmtDate).join(', ')}.`)
-  const hc = byStatus('half_cl'), u = byStatus('u')
+  const hc = byStatus('half_cl')
   if (hc.length) parts.push(`Half CL on ${hc.map(fmtDate).join(', ')}.`)
-  if (u.length) parts.push(`Uzur on ${u.map(fmtDate).join(', ')}.`)
-  const present = byStatus('present').length
+  const present = byStatus('present').length + byStatus('u').length // U counts as present
   parts.push(`Total present this month: ${present} day${present === 1 ? '' : 's'}.`)
   return parts.join(' ')
 }
